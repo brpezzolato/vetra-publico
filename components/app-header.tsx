@@ -317,7 +317,18 @@ export function AppHeader({
               />
             </Button>
           </div>
-          <Sheet open={open} onOpenChange={setOpen}>
+          <Sheet
+            open={open}
+            onOpenChange={(next) => {
+              // Tocar de novo durante a troca de tema cai fora do menu: não fecha.
+              if (
+                !next &&
+                'themeTransition' in document.documentElement.dataset
+              )
+                return;
+              setOpen(next);
+            }}
+          >
             <SheetTrigger
               render={
                 <Button
@@ -331,6 +342,9 @@ export function AppHeader({
               <Menu />
             </SheetTrigger>
             <SheetContent
+              // Escurece em vez de desfocar: na troca de tema o iPhone fotografa
+              // a tela sem o desfoque, e o fundo focava e embaçava de novo.
+              overlayClassName="bg-black/40 supports-backdrop-filter:backdrop-blur-none"
               side="right"
               showCloseButton={false}
               className="h-dvh w-[86%] max-w-sm gap-0 overflow-hidden pt-0"

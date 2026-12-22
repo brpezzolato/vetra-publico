@@ -5,7 +5,43 @@ import { flushSync } from 'react-dom';
    no globals.css, presas a `data-theme-transition`. */
 
 const DURATION_MS = 600;
+/** Meia altura da faixa do relógio. */
+const EDGE_PX = 28;
 let active: ViewTransition | null = null;
+let releaseEdge: (() => void) | null = null;
+
+/** Cor de quem está na beirada de cima da tela agora. */
+function edgeColour() {
+  let element = document.elementFromPoint(window.innerWidth / 2, 1);
+  while (element) {
+    const colour = getComputedStyle(element).backgroundColor;
+    if (colour && colour !== 'transparent' && !/[,/] ?0\)$/.test(colour))
+      return colour;
+    element = element.parentElement;
+  }
+  return getComputedStyle(document.body).backgroundColor;
+}
+
+/**
+ * No app instalado, o iPhone pinta a faixa do relógio com a cor do que está no
+ * topo da página, por cima da animação. A página já é do tema novo no primeiro
+ * quadro, então a faixa ficava com a cor invertida até o círculo subir.
+ * Enquanto isso, o fundo do body e uma tira no topo seguram a cor antiga. A tira tem nome próprio na transição, escondido no
+ * globals.css: só o sistema a vê, a animação não.
+ */
+function holdEdge(colour: string) {
+  const strip = document.createElement('div');
+  strip.className = 'vetra-theme-edge';
+  strip.setAttribute('aria-hidden', 'true');
+  strip.style.backgroundColor = colour;
+  document.body.append(strip);
+  document.body.style.backgroundColor = colour;
+  releaseEdge = () => {
+    releaseEdge = null;
+    strip.remove();
+    document.body.style.backgroundColor = '';
+  };
+}
 
 /** Raio que alcança o canto mais distante do ponto. */
 export function coverRadius(
@@ -51,12 +87,18 @@ export function switchTheme(
   const radius = coverRadius(x, y, window.innerWidth, window.innerHeight);
   // Toque repetido: a animação anterior termina na hora.
   active?.skipTransition();
+  releaseEdge?.();
+  const colour = edgeColour();
   root.dataset.themeTransition = '';
-  const transition = document.startViewTransition(change);
+  const transition = document.startViewTransition(() => {
+    change();
+    // Pulada antes de começar: outra troca já cuida do topo.
+    if (active === transition) holdEdge(colour);
+  });
   active = transition;
   transition.ready
-    .then(() =>
-      root.animate(
+    .then(() => {
+      const circle = root.animate(
         {
           clipPath: [
             `circle(0px at ${x}px ${y}px)`,
@@ -68,13 +110,22 @@ export function switchTheme(
           easing: 'ease-in-out',
           pseudoElement: '::view-transition-new(root)',
         },
-      ),
-    )
+      );
+      // Solta a cor antiga quando o círculo chega à faixa do relógio.
+      const follow = () => {
+        if (active !== transition) return;
+        const progress = circle.effect?.getComputedTiming().progress ?? 1;
+        if (progress * radius >= y - EDGE_PX) releaseEdge?.();
+        else requestAnimationFrame(follow);
+      };
+      follow();
+    })
     // Pulada (aba escondida, outro toque): o tema já mudou.
     .catch(() => undefined);
   const done = () => {
     if (active !== transition) return;
     active = null;
+    releaseEdge?.();
     delete root.dataset.themeTransition;
   };
   transition.finished.then(done, done);

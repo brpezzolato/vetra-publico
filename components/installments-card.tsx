@@ -6,6 +6,7 @@ import Link from '@/components/navigation-link';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { ArrowRightSymbol } from '@/components/ui/glass-button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { monthLabel } from '@/lib/financial-visualizations';
 import {
   loadInstallmentSchedule,
@@ -27,13 +28,14 @@ const year = (month: string) => `’${month.slice(2, 4)}`;
 
 /** Card da home: o que vem na próxima fatura, os meses seguintes e as
  * compras que mais pesam; abre /parcelamentos. Os mesmos números da página
- * (lib/installments.ts), no mesmo visual. Sem parcelas, some. */
+ * (lib/installments.ts), no mesmo visual. Sem parcelas, some; na aba da home,
+ * que não pode ficar vazia, avisa. */
 export function InstallmentsCard({
   pulse,
   flat = false,
 }: {
   pulse?: unknown;
-  /** Dentro de outro cartão (aba Futuro da home): sem borda nem fundo. */
+  /** Dentro de outro cartão (aba Parcelas da home): sem borda nem fundo. */
   flat?: boolean;
 }) {
   const supabase = useMemo(() => createClient(), []);
@@ -41,20 +43,46 @@ export function InstallmentsCard({
     schedule: InstallmentSchedule;
     cards: PaymentCard[];
   } | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
     void loadInstallmentSchedule(supabase)
       .then((result) => {
-        if (alive && !result.error)
+        if (!alive) return;
+        setFailed(!!result.error);
+        if (!result.error)
           setData({ schedule: result.schedule, cards: result.cards });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
     return () => {
       alive = false;
     };
     // `pulse` muda quando os lançamentos da home mudam: recarrega junto.
   }, [supabase, pulse]);
-  if (!data?.schedule.plans.length) return null;
+  if (!data?.schedule.plans.length) {
+    if (!flat) return null;
+    if (!data && !failed)
+      return (
+        <div className="grid gap-3" aria-hidden="true">
+          <Skeleton className="h-4 w-36" />
+          <Skeleton className="h-8 w-44" />
+          <Skeleton className="mt-2 h-14 rounded-2xl" />
+          <Skeleton className="h-14 rounded-2xl" />
+        </div>
+      );
+    return (
+      <div>
+        <h2 className="text-sm font-medium">Parcelamentos</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {data
+            ? 'Nenhuma parcela pela frente.'
+            : 'Não foi possível carregar as parcelas. Saia e volte a esta tela para tentar de novo.'}
+        </p>
+      </div>
+    );
+  }
   const { schedule, cards } = data;
   // A próxima com algo a pagar; a antecipada não conta.
   const open = schedule.months.filter((month) => left(month).gt(0));
@@ -74,11 +102,7 @@ export function InstallmentsCard({
 
   return (
     <section
-      className={cn(
-        flat
-          ? 'mt-6 border-t pt-5'
-          : 'rounded-3xl border bg-card p-5 shadow-sm md:p-6',
-      )}
+      className={cn(!flat && 'rounded-3xl border bg-card p-5 shadow-sm md:p-6')}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">

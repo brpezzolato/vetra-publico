@@ -85,6 +85,21 @@ html[data-theme-transition] :is(*, *::before, *::after) {
 .vetra-tabbar-space {
   height: calc(5.25rem + env(safe-area-inset-bottom));
 }
+/* O body segura a cor antiga por causa da faixa do relógio (`holdEdge`); o
+   fundo do app cobre, para ela não aparecer dentro do círculo. */
+html[data-theme-transition] [data-vetra-private] {
+  background-color: var(--background);
+}
+.vetra-theme-edge {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2147483647;
+  height: max(3.25rem, env(safe-area-inset-top));
+  view-transition-name: vetra-theme-edge;
+}
+::view-transition-group(vetra-theme-edge) {
+  display: none;
+}
 
 /* Troca de tela demorando: uma linha fina correndo no topo, sem cobrir a
    tela (navigation-link.tsx). */

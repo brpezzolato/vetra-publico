@@ -56,14 +56,14 @@ let overviewMemory: {
 /** Primeiro nome da saudação, guardado entre visitas à home. */
 let greetingName = '';
 
-const HOME_TABS = ['gastos', 'semana', 'cofrinhos'] as const;
+const HOME_TABS = ['gastos', 'semana', 'cofrinhos', 'parcelas'] as const;
 
 const TAB_LABELS: Record<(typeof HOME_TABS)[number], string> = {
   gastos: 'Gastos',
   semana: 'Semana',
-  // Cofrinhos e parcelamentos: o que está guardado e o que vem pela frente
-  //. A chave segue `cofrinhos`.
+  // Os cofrinhos: a chave segue `cofrinhos`.
   cofrinhos: 'Futuro',
+  parcelas: 'Parcelas',
 };
 type HomeTab = (typeof HOME_TABS)[number];
 
@@ -116,7 +116,7 @@ export function FinanceOverview({
   const boldLabelsRef = useRef<HTMLSpanElement>(null);
   const pager = useRef<PagerControl | null>(null);
   const tabPosition = useRef(0);
-  // Arrasto da pílula: a posição segue o dedo (um terço do trilho por aba);
+  // Arrasto da pílula: a posição segue o dedo (um quarto do trilho por aba);
   // só transform, uma vez por quadro, e o React só sabe no fim (onChange).
   const pillDrag = useRef<{
     id: number;
@@ -224,7 +224,7 @@ export function FinanceOverview({
     }
     if (labels) {
       labels.style.transition = move;
-      labels.style.transform = `translate3d(${(-position * 100) / 3}%, 0, 0)`;
+      labels.style.transform = `translate3d(${(-position * 100) / HOME_TABS.length}%, 0, 0)`;
     }
   }, []);
   const fetchOverview = useCallback(async () => {
@@ -390,8 +390,7 @@ export function FinanceOverview({
         </section>
       </div>,
       <div key="cofrinhos" className="p-5 md:p-6">
-        {/* Futuro: cofrinhos (total em destaque, um por linha) e,
-            embaixo, as parcelas pela frente. */}
+        {/* Futuro: cofrinhos (total em destaque, um por linha). */}
         {banksLoading ? (
           <div className="grid gap-3" aria-hidden="true">
             <Skeleton className="h-4 w-36" />
@@ -402,6 +401,8 @@ export function FinanceOverview({
         ) : (
           <VaultCards banks={banks} rates={rates} list />
         )}
+      </div>,
+      <div key="parcelas" className="p-5 md:p-6">
         <InstallmentsCard pulse={entries} flat />
       </div>,
     ];
@@ -518,7 +519,7 @@ export function FinanceOverview({
         </div>
       )}
       {desktop ? (
-        // Desktop: as três abas em cartões, em duas colunas. As seções ficam
+        // Desktop: as quatro abas em cartões, em duas colunas. As seções ficam
         // na barra do topo; repetir na lateral era redundante.
         <div className="grid grid-cols-2 items-start gap-6">
           <div className="grid min-w-0 gap-6">
@@ -541,6 +542,9 @@ export function FinanceOverview({
                 </section>
                 <section className="overflow-hidden rounded-3xl border bg-card">
                   {tabPages[2]}
+                </section>
+                <section className="overflow-hidden rounded-3xl border bg-card">
+                  {tabPages[3]}
                 </section>
               </>
             ) : (
@@ -592,19 +596,19 @@ export function FinanceOverview({
                       <TabsTrigger
                         key={value}
                         value={value}
-                        className="relative h-full min-w-0 basis-0 rounded-full border-0 text-base font-normal text-muted-foreground shadow-none transition-none after:hidden hover:text-muted-foreground data-active:bg-transparent data-active:text-muted-foreground data-active:shadow-none dark:text-muted-foreground dark:hover:text-muted-foreground dark:data-active:border-transparent dark:data-active:bg-transparent dark:data-active:text-muted-foreground"
+                        className="relative h-full min-w-0 basis-0 rounded-full border-0 px-1 text-sm font-normal text-muted-foreground shadow-none transition-none after:hidden hover:text-muted-foreground data-active:bg-transparent data-active:text-muted-foreground data-active:shadow-none dark:text-muted-foreground dark:hover:text-muted-foreground dark:data-active:border-transparent dark:data-active:bg-transparent dark:data-active:text-muted-foreground"
                       >
                         {TAB_LABELS[value]}
                       </TabsTrigger>
                     ))}
-                    {/* A pílula: um terço do trilho. Dentro, os rótulos em negrito
+                    {/* A pílula: um quarto do trilho. Dentro, os rótulos em negrito
                         andando ao contrário, então só o trecho sob ela fica destacado.
                         Tudo por transform (`placeTabs`). */}
                     <span className="pointer-events-none absolute inset-1">
                       <span
                         ref={indicatorRef}
                         aria-hidden="true"
-                        className="absolute inset-y-0 left-0 z-10 w-1/3 will-change-transform"
+                        className="absolute inset-y-0 left-0 z-10 w-1/4 will-change-transform"
                       >
                         {/* Só o fundo branco cresce ao segurar; o texto fica numa camada à
                             parte, do tamanho normal. */}
@@ -615,12 +619,12 @@ export function FinanceOverview({
                         <span className="absolute inset-0 overflow-hidden rounded-full">
                           <span
                             ref={boldLabelsRef}
-                            className="absolute inset-y-0 left-0 grid w-[300%] grid-cols-3 will-change-transform"
+                            className="absolute inset-y-0 left-0 grid w-[400%] grid-cols-4 will-change-transform"
                           >
                             {HOME_TABS.map((value) => (
                               <span
                                 key={value}
-                                className="grid place-items-center text-base font-semibold text-background"
+                                className="grid place-items-center text-sm font-semibold text-background"
                               >
                                 {TAB_LABELS[value]}
                               </span>

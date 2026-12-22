@@ -8,11 +8,11 @@ export function FinanceOverviewDataSkeleton() {
       aria-label="Carregando informações financeiras"
       className="min-w-0"
     >
-      <div className="relative grid h-12 grid-cols-3 rounded-full bg-muted/70 p-1">
+      <div className="relative grid h-12 grid-cols-4 rounded-full bg-muted/70 p-1">
         <Skeleton className="rounded-full bg-foreground/15" />
-        {[0, 1].map((index) => (
+        {[0, 1, 2].map((index) => (
           <div key={index} className="grid place-items-center">
-            <Skeleton className="h-4 w-16 opacity-60" />
+            <Skeleton className="h-4 w-12 opacity-60" />
           </div>
         ))}
       </div>
