@@ -771,9 +771,9 @@ export function ExpenseLedger({
               {categories.length > 1 && (
                 <label
                   htmlFor="ledger-category"
-                  className="grid min-w-0 gap-2 px-1 text-xs font-medium text-muted-foreground"
+                  className="grid min-w-0 gap-2 text-xs font-medium text-muted-foreground"
                 >
-                  Categoria
+                  <span className="px-1">Categoria</span>
                   <Select
                     value={activeCategory ?? 'all'}
                     onValueChange={(value) =>
