@@ -15,7 +15,7 @@ const snapshot = (
   snapshot_date,
   gross_balance: gross,
   net_balance: net,
-  source: 'pluggy',
+  source: 'manual',
   created_at: snapshot_date,
   ...extra,
 });
@@ -138,7 +138,7 @@ describe('intervalo de vários dias', () => {
 });
 
 describe('saldo do banco lido antes dos últimos movimentos do dia', () => {
-  // Mercado Pago, 03/11/2026: a reserva seguia com 4.207,56 na Pluggy, mas
+  // A reserva seguia com 4.207,56 na posição do banco, mas
   // os saques de 100 e 4.107,56 (que a zeram) já estavam no extrato.
   const day = [
     movement('withdrawal', '200', '2026-11-03T18:01:41Z'),

@@ -1,40 +1,16 @@
 'use client';
 
+import { dateFormat } from '@/lib/intl-cache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Decimal from 'decimal.js';
-import { ptBR } from 'date-fns/locale';
-import {
-  AlertTriangle,
-  CalendarDays,
-  CheckCircle2,
-  Clock3,
-  CreditCard,
-  Pause,
-  Pencil,
-  Play,
-  Repeat2,
-  Sparkles,
-  Trash2,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock3, Trash2 } from 'lucide-react';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { createClient } from '@/lib/supabase/client';
-import { IncomeRules } from '@/components/income-rules';
 import { MerchantAliasDialog } from '@/components/merchant-alias-dialog';
 import { NameRulesSection } from '@/components/name-rules-section';
 import { refreshMountedWidgets } from '@/lib/manual-refresh';
-import {
-  duplicatePairs,
-  merchantKey,
-  nextMonth,
-  recurringCandidates,
-  saoDate,
-  type RecurringExpense,
-} from '@/lib/expense-insights';
+import { duplicatePairs, merchantKey } from '@/lib/expense-insights';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { PaymentCardIcon } from '@/components/payment-card-icon';
-import { resolveCardBank, type PaymentCard } from '@/lib/payment-cards';
-import { Calendar } from '@/components/ui/calendar';
 import {
   Select,
   SelectContent,
@@ -42,12 +18,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import { Private } from '@/components/private-value';
+import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
+import { PaymentCardIcon } from '@/components/payment-card-icon';
+import { resolveCardBank, type PaymentCard } from '@/lib/payment-cards';
 import { money } from '@/lib/money';
 import type { MerchantAlias } from '@/lib/merchant-aliases';
 import { WeeklyExpenseSummary } from '@/components/weekly-expense-summary';
@@ -55,7 +28,7 @@ import { WeeklyExpenseSummary } from '@/components/weekly-expense-summary';
 type Rule = { merchant: string; category: string };
 type NameRule = MerchantAlias;
 const date = (s: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     timeZone: 'America/Sao_Paulo',
     dateStyle: 'short',
     timeStyle: 'short',
@@ -67,21 +40,21 @@ export function ExpenseAssistant({
   onChanged,
   cards,
   settings = false,
-  aiEnabled = false,
   weekly = true,
+  heading,
 }: {
   userId: string;
   entries: FinancialEntry[];
   cards: PaymentCard[];
   onChanged: () => Promise<void>;
   settings?: boolean;
-  aiEnabled?: boolean;
   /** O resumo semanal (o extrato não repete o da home). */
   weekly?: boolean;
+  /** Título acima das duplicatas; some junto com elas. */
+  heading?: string;
 }) {
   const db = useMemo(() => createClient(), []);
   const [rules, setRules] = useState<Rule[]>([]),
-    [recurring, setRecurring] = useState<RecurringExpense[]>([]),
     [reviews, setReviews] = useState<string[]>([]),
     [nameRules, setNameRules] = useState<NameRule[]>([]),
     [creatingNameRule, setCreatingNameRule] = useState(false),
@@ -91,29 +64,20 @@ export function ExpenseAssistant({
     [ready, setReady] = useState(false);
   const [merchant, setMerchant] = useState(''),
     [category, setCategory] = useState('');
-  const [recMerchant, setRecMerchant] = useState(''),
-    [recAccount, setRecAccount] = useState(''),
-    [recAmount, setRecAmount] = useState(''),
-    [recDate, setRecDate] = useState(saoDate(new Date())),
-    [calendarOpen, setCalendarOpen] = useState(false);
   const load = useCallback(async () => {
     const results = await Promise.all(
-      [
-        'merchant_rules',
-        'recurring_expenses',
-        'expense_reviews',
-        'merchant_aliases',
-      ].map((t) => db.from(t).select('*')),
+      ['merchant_rules', 'expense_reviews', 'merchant_aliases'].map((t) =>
+        db.from(t).select('*'),
+      ),
     );
     if (results.some((r) => r.error))
       throw new Error(
         'Não foi possível carregar o assistente. Tente atualizar.',
       );
     setRules(results[0].data as Rule[]);
-    setRecurring(results[1].data as RecurringExpense[]);
-    setReviews((results[2].data ?? []).map((r) => r.pair_key));
+    setReviews((results[1].data ?? []).map((r) => r.pair_key));
     setNameRules(
-      ((results[3].data ?? []) as NameRule[]).sort((a, b) =>
+      ((results[2].data ?? []) as NameRule[]).sort((a, b) =>
         a.name.localeCompare(b.name, 'pt-BR'),
       ),
     );
@@ -149,13 +113,6 @@ export function ExpenseAssistant({
     if (result.error) throw result.error;
   }
   const pairs = duplicatePairs(entries).filter((p) => !reviews.includes(p.key));
-  const candidates = recurringCandidates(entries).filter(
-    (c) =>
-      !recurring.some(
-        (r) => r.merchant === c.merchant && r.account === c.account,
-      ),
-  );
-  const myRecurring = recurring.filter((item) => item.paid_by_me !== false);
   async function saveRule(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     await run(async () => {
@@ -168,8 +125,16 @@ export function ExpenseAssistant({
       setCategory('');
     });
   }
+  const showPairs = !settings && ready && pairs.length > 0;
+  // Fora das Configurações, sem resumo, sem duplicata e sem erro: nada a mostrar.
+  if (!settings && !weekly && !showPairs && !error) return null;
   return (
     <div className="mt-7 min-w-0 space-y-5">
+      {heading && showPairs && (
+        <h2 className="px-1 text-[11px] font-medium uppercase tracking-[.16em] text-muted-foreground">
+          {heading}
+        </h2>
+      )}
       {/* Nas Configurações não: o resumo da semana já está na home. */}
       {!settings && weekly && <WeeklyExpenseSummary entries={entries} />}
       {error && (
@@ -186,43 +151,6 @@ export function ExpenseAssistant({
             Atualizar
           </Button>
         </p>
-      )}
-      {settings && (
-        <section className="rounded-2xl border bg-card p-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-semibold">Categorização inteligente</h2>
-            <span
-              className={`rounded-full px-2.5 py-1 text-xs ${
-                aiEnabled
-                  ? 'bg-emerald-500/15 text-emerald-500'
-                  : 'bg-muted text-muted-foreground'
-              }`}
-            >
-              {aiEnabled ? 'Gemini ativo' : 'Aguardando chave'}
-            </span>
-          </div>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Gastos sem categoria passam primeiro pelas regras que você ensinou e
-            depois pela IA. Ao corrigir uma categoria no extrato, o Vetra
-            aprende esse estabelecimento para as próximas compras.
-          </p>
-          {aiEnabled && (
-            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-              O Gemini recebe só o nome do estabelecimento e a conta, sem
-              números de documento ou e-mails. Pix nunca é enviado: a descrição
-              é o nome de quem recebeu. No plano gratuito, o Google pode usar o
-              que recebe para melhorar seus produtos.
-            </p>
-          )}
-          {!aiEnabled && (
-            <p className="mt-3 rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
-              Configure GEMINI_API_KEY somente no ambiente do servidor para
-              ativar. Use um projeto sem faturamento habilitado para permanecer
-              na cota gratuita. O app continua funcionando com as regras locais
-              enquanto isso não for feito.
-            </p>
-          )}
-        </section>
       )}
       {settings && (
         <>
@@ -261,42 +189,44 @@ export function ExpenseAssistant({
           )}
         </>
       )}
-      {settings && <IncomeRules />}
       {settings && (
         <details className="group rounded-2xl border bg-card p-5">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold [&::-webkit-details-marker]:hidden after:content-[\'＋\'] group-open:after:content-[\'−\']">
             Categorias automáticas · {rules.length} regras
           </summary>
           <p className="my-3 text-sm text-muted-foreground">
-            Correspondência exata do estabelecimento, ignorando maiúsculas.
-            Novos gastos em “Outros” recebem a regra; categorias explícitas são
-            preservadas.
+            Ao trocar a categoria de um gasto, o Vetra guarda a regra daquele
+            lugar. Aqui você cria, muda ou apaga cada uma.
           </p>
           <form onSubmit={saveRule} className="grid gap-3 sm:grid-cols-3">
             <Input
               aria-label="Estabelecimento da regra"
-              list="vetra-merchants"
               value={merchant}
               onChange={(e) => setMerchant(e.target.value)}
               maxLength={160}
               required
               placeholder="Estabelecimento"
             />
-            <datalist id="vetra-merchants">
-              {[...new Set(entries.map((e) => e.description))].map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </datalist>
-            <Input
-              aria-label="Categoria automática"
+            <Select
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              maxLength={80}
-              required
-              placeholder="Categoria"
-            />
+              onValueChange={(next) => next && setCategory(next)}
+            >
+              <SelectTrigger
+                aria-label="Categoria automática"
+                className="w-full"
+              >
+                <SelectValue placeholder="Categoria" />
+              </SelectTrigger>
+              <SelectContent>
+                {[...new Set([...EXPENSE_CATEGORIES, category])]
+                  .filter((item) => item && item !== 'Outros')
+                  .map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {item}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
             <Button
               disabled={busy || !ready || !merchant.trim() || !category.trim()}
             >
@@ -330,9 +260,6 @@ export function ExpenseAssistant({
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
-                        // A native dialog is drawn by the browser, outside the
-                        // page, so privacy mode cannot conceal this figure. It
-                        // only appears on a deliberate click.
                         if (
                           !window.confirm(
                             'Aplicar esta categoria aos gastos anteriores deste estabelecimento?',
@@ -346,18 +273,21 @@ export function ExpenseAssistant({
                               e.entry_type === 'expense',
                           )
                           .map((e) => e.id);
-                        for (
-                          let offset = 0;
-                          offset < ids.length;
-                          offset += 100
-                        ) {
-                          const result = await db
-                            .from('financial_entries')
-                            .update({ category: r.category })
-                            .in('id', ids.slice(offset, offset + 100))
-                            .eq('user_id', userId);
-                          if (result.error) throw result.error;
-                        }
+                        // Lotes de 100 em paralelo, não um depois do outro.
+                        const chunks: string[][] = [];
+                        for (let at = 0; at < ids.length; at += 100)
+                          chunks.push(ids.slice(at, at + 100));
+                        const results = await Promise.all(
+                          chunks.map((chunk) =>
+                            db
+                              .from('financial_entries')
+                              .update({ category: r.category })
+                              .in('id', chunk)
+                              .eq('user_id', userId),
+                          ),
+                        );
+                        const failed = results.find((item) => item.error);
+                        if (failed?.error) throw failed.error;
                         await onChanged();
                       })
                     }
@@ -387,7 +317,8 @@ export function ExpenseAssistant({
           </ul>
         </details>
       )}
-      {!settings && (
+      {/* Só aparece quando há suspeita (depois de ler as já revisadas). */}
+      {showPairs && (
         <details
           className="group overflow-hidden rounded-3xl border bg-card shadow-sm"
           open={pairs.length > 0}
@@ -420,7 +351,7 @@ export function ExpenseAssistant({
                 key={p.key}
                 className="rounded-2xl border bg-background/40 p-4 text-sm"
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-center gap-3">
                   <PaymentCardIcon
                     bankId={resolveCardBank(p.a.account, cards)}
                   />
@@ -494,321 +425,10 @@ export function ExpenseAssistant({
                 </div>
               </div>
             ))}
-            {!pairs.length && (
-              <div className="flex items-center gap-3 rounded-2xl border border-dashed p-4 text-sm text-muted-foreground">
-                <CheckCircle2 className="size-5 text-emerald-500" />
-                Nenhuma suspeita pendente.
-              </div>
-            )}
             {pairs.length > 20 && (
               <p className="text-xs text-muted-foreground">
                 Mostrando 20 de {pairs.length}. Revise para ver as próximas.
               </p>
-            )}
-          </div>
-        </details>
-      )}
-      {!settings && (
-        <details className="group overflow-hidden rounded-3xl border bg-card shadow-sm">
-          <summary className="flex cursor-pointer list-none items-center gap-3 p-5 [&::-webkit-details-marker]:hidden md:p-6">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-violet-500/12 text-violet-600 dark:text-violet-400">
-              <Repeat2 className="size-5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">
-                Assinaturas e recorrências
-              </span>
-              <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                Previsão dos compromissos mensais
-              </span>
-            </span>
-            <span className="rounded-full bg-muted px-2.5 py-1 text-xs tabular-nums">
-              {myRecurring.filter((r) => r.active).length} ativas
-            </span>
-            <span className="text-muted-foreground group-open:hidden">＋</span>
-            <span className="hidden text-muted-foreground group-open:inline">
-              −
-            </span>
-          </summary>
-          <div className="border-t p-5 md:p-6">
-            <div className="mb-5 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Sugestões exigem três cobranças mensais semelhantes. Confirme
-                antes de acompanhar. Não cria gastos nem cobra valores
-                automaticamente.
-              </p>
-              <div className="rounded-2xl bg-muted/50 px-4 py-3 sm:text-right">
-                <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                  Compromisso anual
-                </p>
-                <p className="mt-1 font-semibold tabular-nums">
-                  {money(
-                    myRecurring
-                      .filter((r) => r.active)
-                      .reduce(
-                        (s, r) => s.plus(new Decimal(r.amount).times(12)),
-                        new Decimal(0),
-                      ),
-                  )}
-                </p>
-              </div>
-            </div>
-            {candidates.map((c) => (
-              <div
-                key={JSON.stringify([c.merchant, c.account])}
-                className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-violet-500/20 bg-violet-500/5 p-4 text-sm"
-              >
-                <Sparkles className="size-4 text-violet-500" />
-                <PaymentCardIcon bankId={resolveCardBank(c.account, cards)} />
-                <span className="min-w-0 flex-1">
-                  <strong className="block truncate capitalize">
-                    {c.merchant}
-                  </strong>
-                  <span className="text-xs text-muted-foreground">
-                    {c.account} · <Private>{money(c.amount)}</Private>/mês
-                  </span>
-                </span>
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await write(
-                        'recurring_expenses',
-                        { ...c, active: true },
-                        'user_id,merchant,account',
-                      );
-                    })
-                  }
-                >
-                  Confirmar recorrência
-                </Button>
-              </div>
-            ))}
-            <form
-              className="mt-5 grid gap-4 rounded-2xl border bg-background/40 p-4 sm:grid-cols-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void run(async () => {
-                  await write(
-                    'recurring_expenses',
-                    {
-                      merchant: merchantKey(recMerchant),
-                      account: recAccount.trim(),
-                      amount: new Decimal(recAmount.replace(/\D/g, '') || 0)
-                        .div(100)
-                        .toFixed(2),
-                      next_date: recDate,
-                      billing_day: Number(recDate.slice(-2)),
-                      active: true,
-                    },
-                    'user_id,merchant,account',
-                  );
-                  setRecMerchant('');
-                  setRecAmount('');
-                });
-              }}
-            >
-              <Input
-                aria-label="Nome da assinatura"
-                required
-                maxLength={160}
-                value={recMerchant}
-                onChange={(e) => setRecMerchant(e.target.value)}
-                placeholder="Nome da assinatura"
-              />
-              <Select
-                value={recAccount}
-                onValueChange={(value) => value && setRecAccount(value)}
-              >
-                <SelectTrigger
-                  aria-label="Cartão da assinatura"
-                  className="w-full overflow-hidden"
-                >
-                  {recAccount ? (
-                    <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                      <PaymentCardIcon
-                        bankId={resolveCardBank(recAccount, cards)}
-                      />
-                      <span className="truncate">{recAccount}</span>
-                    </span>
-                  ) : (
-                    <SelectValue
-                      placeholder={
-                        cards.length
-                          ? 'Escolha o cartão'
-                          : 'Vincule um cartão em Configurações'
-                      }
-                    />
-                  )}
-                </SelectTrigger>
-                <SelectContent
-                  side="bottom"
-                  alignItemWithTrigger={false}
-                  collisionAvoidance={{ side: 'none', align: 'shift' }}
-                  className="max-h-64 overflow-y-auto"
-                >
-                  {cards.map((card) => (
-                    <SelectItem key={card.account} value={card.account}>
-                      <PaymentCardIcon bankId={card.bank_id} />
-                      <span className="truncate">{card.account}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                aria-label="Valor mensal da assinatura"
-                inputMode="numeric"
-                required
-                value={recAmount}
-                onChange={(e) => {
-                  const n = e.target.value.replace(/\D/g, '').slice(0, 15);
-                  setRecAmount(n ? money(new Decimal(n).div(100)) : '');
-                }}
-                placeholder="R$ 0,00"
-              />
-              <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-                <PopoverTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full"
-                    />
-                  }
-                >
-                  Próxima: {recDate.split('-').reverse().join('/')}
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0">
-                  <Calendar
-                    mode="single"
-                    locale={ptBR}
-                    selected={new Date(`${recDate}T12:00:00`)}
-                    onSelect={(d) => {
-                      if (d) {
-                        setRecDate(
-                          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
-                        );
-                        setCalendarOpen(false);
-                      }
-                    }}
-                  />
-                </PopoverContent>
-              </Popover>
-              <Button
-                className="sm:col-span-2"
-                disabled={
-                  busy ||
-                  !ready ||
-                  !recMerchant.trim() ||
-                  !recAccount.trim() ||
-                  !recAmount
-                }
-              >
-                <Repeat2 />
-                Salvar assinatura mensal
-              </Button>
-            </form>
-            {!cards.length && (
-              <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-                <CreditCard className="size-4" /> Vincule seus cartões em
-                Configurações para selecionar a forma de pagamento.
-              </p>
-            )}
-            {myRecurring.map((r) => (
-              <div key={r.id} className="mt-3 rounded-2xl border p-4 text-sm">
-                <div className="flex items-start gap-3">
-                  <PaymentCardIcon bankId={resolveCardBank(r.account, cards)} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="truncate font-semibold capitalize">
-                        {r.merchant}
-                      </p>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] ${r.active ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}
-                      >
-                        {r.active ? 'Ativa' : 'Pausada'}
-                      </span>
-                    </div>
-                    <p className="mt-1 truncate text-xs text-muted-foreground">
-                      {r.account}
-                    </p>
-                    <p className="mt-2 font-semibold tabular-nums">
-                      {money(r.amount)}
-                      <span className="font-normal text-muted-foreground">
-                        /mês
-                      </span>
-                    </p>
-                  </div>
-                </div>
-                <p
-                  className={`mt-3 flex items-center gap-2 rounded-xl bg-muted/45 p-3 text-xs ${r.next_date < saoDate(new Date()) ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}
-                >
-                  <CalendarDays className="size-4" />
-                  {r.next_date < saoDate(new Date())
-                    ? 'Previsão vencida:'
-                    : 'Próxima previsão:'}{' '}
-                  {r.next_date.split('-').reverse().join('/')}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setRecMerchant(r.merchant);
-                      setRecAccount(r.account);
-                      setRecAmount(money(r.amount));
-                      setRecDate(r.next_date);
-                    }}
-                  >
-                    <Pencil />
-                    Editar
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await write(
-                          'recurring_expenses',
-                          { ...r, active: !r.active },
-                          'user_id,merchant,account',
-                        );
-                      })
-                    }
-                  >
-                    {r.active ? <Pause /> : <Play />}
-                    {r.active ? 'Pausar' : 'Retomar'}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !r.active}
-                    onClick={() =>
-                      void run(async () => {
-                        await write(
-                          'recurring_expenses',
-                          {
-                            ...r,
-                            next_date: nextMonth(r.next_date, r.billing_day),
-                          },
-                          'user_id,merchant,account',
-                        );
-                      })
-                    }
-                  >
-                    <CalendarDays />
-                    Avançar previsão um mês
-                  </Button>
-                </div>
-              </div>
-            ))}
-            {!myRecurring.length && !candidates.length && (
-              <div className="mt-5 flex items-center gap-3 rounded-2xl border border-dashed p-4 text-sm text-muted-foreground">
-                <Repeat2 className="size-5" /> Nenhuma recorrência acompanhada
-                ainda.
-              </div>
             )}
           </div>
         </details>

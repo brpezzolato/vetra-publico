@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bankPolicy, type PiggyBank, type DailyRate } from './domain';
+import type { PiggyBank, DailyRate } from './domain';
+import { bankPolicy } from './testing/bank-policies';
 import { calculate, isoDate, makeCalendar, parseDate } from './finance';
 import { calibrationSource } from './yield-calibration';
 import { buildPortfolioSeries } from './portfolio';
@@ -26,6 +27,7 @@ function fixture() {
     excess_rate: 100,
     tax_rule: 'Regressivo',
     iof_rule: 'Isento',
+    iof_exempt: true,
     policy_version: policy.version,
     accrues_on_deposit_day: false,
     policy_started_at: null,
@@ -175,6 +177,7 @@ describe('learning integrated with the ledger', () => {
     bank.bank = 'Nubank';
     bank.policy_version = 'NUB-TURBO-115';
     bank.iof_rule = 'Regressivo';
+    bank.iof_exempt = false;
     bank.earningCredits!.forEach(
       (credit) => (credit.source = calibrationSource(bank)),
     );

@@ -1,8 +1,10 @@
 'use client';
+
+import { dateFormat, numberFormat } from '@/lib/intl-cache';
 // Blocos da fatura (invoice-center.tsx): painel, histórico, resumo,
 // categorias e compras.
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import Decimal from 'decimal.js';
 import {
   CheckCircle2,
@@ -18,23 +20,23 @@ import {
   invoiceStage,
   type CardInvoice,
   type CardLimitInfo,
+  projectedSourceId,
 } from '@/lib/card-invoices';
 import { saoDate } from '@/lib/expense-insights';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { PAYMENT_METHOD_COLOUR, type PaymentCard } from '@/lib/payment-cards';
 import { Private } from '@/components/private-value';
 import { myShare } from '@/lib/entry-share';
-import { isPendingSpend, pendingKey } from '@/lib/unidentified-spend';
-import { PendingSpendDialog } from '@/components/pending-spend-dialog';
+import { refundedPurchases } from '@/lib/refund-pairing';
 import { money } from '@/lib/money';
 
 export const compactMoney = (value: Decimal.Value) =>
-  `R$ ${new Intl.NumberFormat('pt-BR', {
+  `R$ ${numberFormat('pt-BR', {
     notation: 'compact',
     maximumFractionDigits: 1,
   }).format(new Decimal(value).toNumber())}`;
 export const dayMonth = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     day: '2-digit',
     month: 'short',
     timeZone: 'UTC',
@@ -42,7 +44,7 @@ export const dayMonth = (value: string) =>
     .format(new Date(`${value}T12:00:00Z`))
     .replace('.', '');
 export const dayHeading = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     weekday: 'short',
     day: '2-digit',
     month: 'short',
@@ -52,11 +54,11 @@ export const dayHeading = (value: string) =>
     .replaceAll('.', '')
     .replace(/^./, (first) => first.toUpperCase());
 export const monthShort = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' })
+  dateFormat('pt-BR', { month: 'short', timeZone: 'UTC' })
     .format(new Date(`${value}T12:00:00Z`))
     .replace('.', '');
 export const monthLong = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' }).format(
+  dateFormat('pt-BR', { month: 'long', timeZone: 'UTC' }).format(
     new Date(`${value}T12:00:00Z`),
   );
 /** Cor do cartão (PAYMENT_METHOD_COLOUR). */
@@ -72,7 +74,7 @@ export const BRAND_TEXT: Partial<Record<PaymentCard['bank_id'], string>> = {
 };
 export const invoiceTextAccent = (bankId: PaymentCard['bank_id']) =>
   BRAND_TEXT[bankId] ?? 'var(--foreground)';
-/** Nome da fatura; mesma régua do Vetra AI (`invoiceStage`). */
+/** Nome da fatura; mesma régua de `invoiceStage`. */
 export const STAGE_TITLE = {
   anterior: 'Fatura anterior',
   fechada: 'Fatura fechada',
@@ -114,8 +116,8 @@ export function PaidMark({ className = '' }: { className?: string }) {
   );
 }
 
-/** O limite do cartão, como o banco informa pela Pluggy. */
-export type CardLimit = CardLimitInfo & { synced_at?: string | null };
+/** O limite informado e quanto dele está livre (lib/manual-cards.ts). */
+export type CardLimit = CardLimitInfo;
 
 /** Quanto do limite está em uso, numa barra da cor do cartão. */
 export function LimitBar({
@@ -536,10 +538,19 @@ export function ExpenseList({ invoice }: { invoice: CardInvoice }) {
     const groups = new Map<string, FinancialEntry[]>();
     for (const entry of invoice.entries) {
       const day = saoDate(entry.occurred_at);
-      groups.set(day, [...(groups.get(day) ?? []), entry]);
+      {
+        const list = groups.get(day);
+        if (list) list.push(entry);
+        else groups.set(day, [entry]);
+      }
     }
     return [...groups].sort((a, b) => b[0].localeCompare(a[0]));
   }, [invoice]);
+  // Compra com estorno: "cancelada" (lib/refund-pairing.ts).
+  const cancelled = useMemo(
+    () => refundedPurchases([...invoice.entries, ...(invoice.refunds ?? [])]),
+    [invoice],
+  );
   return (
     <section>
       <div className="mb-3 flex items-baseline justify-between gap-3">
@@ -570,40 +581,34 @@ export function ExpenseList({ invoice }: { invoice: CardInvoice }) {
                 )}
               </div>
               <div className="divide-y divide-border/40">
-                {items.map((entry) =>
-                  isPendingSpend(entry) ? (
-                    <PendingSpendRow key={entry.id} entry={entry} />
-                  ) : (
-                    <Link
-                      key={entry.id}
-                      href="/financeiro"
-                      className="flex items-center justify-between gap-3 py-3 transition-colors hover:text-muted-foreground"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm">
-                          {entry.description}
-                        </span>
-                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                          {entry.category}
-                          {entry.installment_number && entry.installment_total
-                            ? ` · parcela ${entry.installment_number}/${entry.installment_total}`
-                            : ''}
-                          {entry.projected
-                            ? ' · prevista'
-                            : entry.bank_status === 'PENDING'
-                              ? ' · pendente'
-                              : ''}
-                          {entry.excluded_from_totals
+                {items.map((entry) => (
+                  <Link
+                    key={entry.id}
+                    href={`/financeiro?lancamento=${projectedSourceId(entry.id)}`}
+                    className="flex items-center justify-between gap-3 py-3 transition-colors hover:text-muted-foreground"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm">
+                        {entry.description}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                        {entry.category}
+                        {entry.installment_number && entry.installment_total
+                          ? ` · parcela ${entry.installment_number}/${entry.installment_total}`
+                          : ''}
+                        {entry.projected ? ' · prevista' : ''}
+                        {cancelled.has(entry.id)
+                          ? ' · cancelada'
+                          : entry.excluded_from_totals
                             ? ' · fora das contas'
                             : ''}
-                        </span>
                       </span>
-                      <span className="shrink-0 text-sm tabular-nums">
-                        <Private>{money(entry.amount)}</Private>
-                      </span>
-                    </Link>
-                  ),
-                )}
+                    </span>
+                    <span className="shrink-0 text-sm tabular-nums">
+                      <Private>{money(entry.amount)}</Private>
+                    </span>
+                  </Link>
+                ))}
               </div>
             </div>
           ))}
@@ -614,56 +619,5 @@ export function ExpenseList({ invoice }: { invoice: CardInvoice }) {
         </p>
       )}
     </section>
-  );
-}
-
-/**
- * Cartão de crédito sem fatura ainda (sem ciclo): mostra limite e aviso até
- * a primeira fatura fechar.
- */
-/**
- * Gasto já no limite, compra ainda não chegou (lib/unidentified-spend.ts):
- * conta na fatura, mas não abre.
- */
-export function PendingSpendRow({ entry }: { entry: FinancialEntry }) {
-  const [open, setOpen] = useState(false);
-  const key = pendingKey(entry);
-  const split = entry.notes === 'Dividida por você';
-  return (
-    <>
-      <button
-        type="button"
-        disabled={!key}
-        aria-label={`${entry.description}: dividir ou corrigir a data`}
-        onClick={() => setOpen(true)}
-        className="flex w-full items-center justify-between gap-3 py-3 text-left"
-      >
-        <span className="min-w-0">
-          <span className="block truncate text-sm">{entry.description}*</span>
-          {entry.pending_overdue ? (
-            <span className="mt-0.5 block truncate text-xs font-medium text-amber-700 dark:text-amber-300">
-              Passou de 3 dias sem chegar · toque para decidir
-            </span>
-          ) : (
-            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-              {split
-                ? 'Dividida por você · chega em até 7 dias'
-                : 'O limite já caiu · toque para dividir ou excluir'}
-            </span>
-          )}
-        </span>
-        <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
-          <Private>{money(entry.amount)}*</Private>
-        </span>
-      </button>
-      {key && (
-        <PendingSpendDialog
-          account={key.account}
-          day={key.day}
-          open={open}
-          onOpenChange={setOpen}
-        />
-      )}
-    </>
   );
 }

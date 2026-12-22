@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
-import { bankPolicy, type DailyRate, type PiggyBank } from './domain';
+import type { DailyRate, PiggyBank } from './domain';
+import { bankPolicy } from './testing/bank-policies';
 import { calculate, isoDate, makeCalendar, parseDate } from './finance';
 import {
   conventionKey,
@@ -33,6 +34,7 @@ function mercadoPagoCase() {
     excess_rate: 100,
     tax_rule: 'Regressivo',
     iof_rule: 'Isento desde o primeiro dia',
+    iof_exempt: true,
     accrues_on_deposit_day: false,
     policy_version: policy.version,
     policy_started_at: null,
@@ -83,6 +85,7 @@ function nubankCase() {
     excess_rate: 100,
     tax_rule: 'Regressivo',
     iof_rule: 'Regressivo até o 29º dia; zero a partir do 30º',
+    iof_exempt: false,
     accrues_on_deposit_day: false,
     policy_version: 'NUB-TURBO-115',
     policy_started_at: null,
@@ -665,6 +668,7 @@ describe('harness hygiene', () => {
       excess_rate: 10,
       tax_rule: 'Regressivo',
       iof_rule: 'Isento desde o primeiro dia',
+      iof_exempt: true,
       accrues_on_deposit_day: false,
       policy_version: policy.version,
       policy_started_at: null,

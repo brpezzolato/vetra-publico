@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { lastBusinessDay, safeToSpend } from './safe-to-spend';
+import {
+  lastBusinessDay,
+  safeToSpend,
+  subscriptionsForRoom,
+} from './safe-to-spend';
 import type { RecurringExpense } from './expense-insights';
 
 const subscription = (
@@ -73,5 +77,48 @@ describe('posso gastar hoje', () => {
     });
     expect(result.free).toBe('-200.00');
     expect(result.perDay).toBe('0.00');
+  });
+});
+
+describe('subscriptionsForRoom', () => {
+  const sub = (merchant: string, account: string, amount: number) =>
+    ({
+      id: merchant,
+      merchant,
+      account,
+      amount,
+      next_date: '2026-12-26',
+      billing_day: 26,
+      active: true,
+      paid_by_me: true,
+      frequency: 'monthly',
+    }) as unknown as RecurringExpense;
+  const subs = [
+    sub('Spotify', 'Nubank', 12.9),
+    sub('Prime', 'Itaú Crédito', 19.9),
+    sub('Outra', 'Conta', 30),
+  ];
+
+  it('cartão fora da barra com limite cobre as próprias assinaturas', () => {
+    const left = subscriptionsForRoom({
+      today: '2026-12-11',
+      subscriptions: subs,
+      outsideCards: [
+        { key: 'Nubank', available: 2778.91 },
+        { key: 'Itaú Crédito', available: 5 },
+      ],
+    });
+    // Nubank cobre; Itaú (R$ 5 livres) não cobre e continua na conta.
+    expect(left.map((item) => item.merchant)).toEqual(['Prime', 'Outra']);
+  });
+
+  it('sem cartão fora da barra, nada muda', () => {
+    expect(
+      subscriptionsForRoom({
+        today: '2026-12-11',
+        subscriptions: subs,
+        outsideCards: [],
+      }),
+    ).toEqual(subs);
   });
 });

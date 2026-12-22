@@ -3,14 +3,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadFinancialEntries } from './financial-entries-query';
 
 describe('financial entries pagination', () => {
-  it('reads beyond the first 500 entries for complete monthly totals', async () => {
+  it('reads beyond the first 1000 entries for complete monthly totals', async () => {
     const range = vi
       .fn()
       .mockResolvedValueOnce({
-        data: Array.from({ length: 500 }, (_, id) => ({ id: String(id) })),
+        data: Array.from({ length: 1000 }, (_, id) => ({ id: String(id) })),
         error: null,
       })
-      .mockResolvedValueOnce({ data: [{ id: '501' }], error: null });
+      .mockResolvedValueOnce({ data: [{ id: '1001' }], error: null });
     const query = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
@@ -18,10 +18,10 @@ describe('financial entries pagination', () => {
       range,
     };
     const client = { from: () => query } as unknown as SupabaseClient;
-    expect((await loadFinancialEntries(client)).data).toHaveLength(501);
+    expect((await loadFinancialEntries(client)).data).toHaveLength(1001);
     expect(range.mock.calls).toEqual([
-      [0, 499],
-      [500, 999],
+      [0, 999],
+      [1000, 1999],
     ]);
   });
   it('never returns incomplete totals when a page fails', async () => {

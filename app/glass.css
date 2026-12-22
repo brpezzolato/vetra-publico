@@ -415,7 +415,7 @@
 }
 
 /* ── EXPERIMENTO (14/10/2026): sem liquid glass ──────────────────────────────
-   Pedido do Bruno, "para ver como fica sem". Neutraliza todo o vidro num lugar
+   Neutraliza todo o vidro num lugar
    só: botão sem fundo (só a borda fina), sem aro, brilho, sombra nem blur; o
    ligado/principal fica sólido. Para voltar ao vidro, apague este bloco. */
 .vetra-glass,

@@ -7,11 +7,10 @@ import {
   type SubscriptionLike,
 } from './subscription-charges';
 
-/* Grava o vínculo das cobranças do banco com as assinaturas e faz cada uma
-   virar o mês: a próxima data, o dia e o cartão passam a ser os da última
-   cobrança (lib/subscription-charges.ts). Roda no fim de cada sincronização
-   com os bancos e ao abrir Assinaturas. Melhor esforço: um erro aqui não
-   derruba quem chamou. */
+/* Grava o vínculo dos lançamentos com as assinaturas e faz cada uma virar o
+   mês: a próxima data, o dia e o cartão passam a ser os da última cobrança
+   (lib/subscription-charges.ts). Roda ao abrir Assinaturas. Melhor esforço:
+   um erro aqui não derruba quem chamou. */
 
 /** Quanto para trás procurar cobranças. */
 const LOOKBACK_DAYS = 150;
@@ -25,7 +24,7 @@ export async function syncSubscriptionCharges(
   const { data: subscriptions, error } = await db
     .from('recurring_expenses')
     .select(
-      'id, merchant, account, amount, next_date, billing_day, frequency, paid_by_me, bank_label',
+      'id, merchant, account, amount, next_date, billing_day, frequency, paid_by_me',
     )
     .eq('user_id', userId)
     .eq('active', true)
@@ -40,7 +39,7 @@ export async function syncSubscriptionCharges(
   const { data: entries, error: entriesError } = await db
     .from('financial_entries')
     .select(
-      'id, entry_type, amount, description, bank_description, account, occurred_at, installment_group_id, installment_total, recurring_expense_id, recurring_dismissed',
+      'id, entry_type, amount, description, account, occurred_at, installment_group_id, installment_total, recurring_expense_id, recurring_dismissed',
     )
     .eq('user_id', userId)
     .eq('entry_type', 'expense')
@@ -66,11 +65,7 @@ export async function syncSubscriptionCharges(
     if (Object.keys(patch).length) {
       const { error: patchError } = await db
         .from('recurring_expenses')
-        .update(
-          patch satisfies Partial<RecurringExpense> & {
-            bank_label?: string;
-          },
-        )
+        .update(patch satisfies Partial<RecurringExpense>)
         .eq('user_id', userId)
         .eq('id', item.id);
       if (!patchError) result.updated++;

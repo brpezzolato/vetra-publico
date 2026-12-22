@@ -1,0 +1,193 @@
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+/* A migração inteira num Postgres de verdade (PGlite), com um auth de
+   mentira: as regras de acesso valem dinheiro, então são testadas. */
+
+const ANA = '00000000-0000-4000-8000-00000000000a';
+const BIA = '00000000-0000-4000-8000-00000000000b';
+let db: PGlite;
+
+const as = async (user: string | null, session = 's') => {
+  await db.exec('reset role');
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [
+    JSON.stringify(user ? { sub: user, session_id: session } : {}),
+  ]);
+  await db.exec(user ? 'set role authenticated' : 'set role anon');
+};
+const rows = async (sql: string, args: unknown[] = []) =>
+  (await db.query<Record<string, unknown>>(sql, args)).rows;
+
+beforeAll(async () => {
+  db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth;
+    create table auth.users(id uuid primary key, email text);
+    create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;
+    create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;
+    grant usage on schema public, auth to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+    insert into auth.users values ('${ANA}', 'ana@teste'), ('${BIA}', 'bia@teste');`);
+  await db.exec(readFileSync('supabase/migrations/0001_vetra.sql', 'utf8'));
+  await as(ANA);
+  await db.exec(`
+    select save_card('Nubank', 'nubank', 1, 8, 5000);
+    insert into payment_cards(user_id, account, bank_id, kind, opening_balance, opening_at)
+      values ('${ANA}', 'Conta Inter', 'inter', 'account', 100, now());
+    insert into financial_entries(user_id, entry_type, amount, description, account, occurred_at)
+      values ('${ANA}', 'expense', 10, 'Padaria', 'Conta Inter', now());
+    insert into piggy_banks(id, user_id, bank, name, product, cdi_percentage, iof_rule, policy_version)
+      values ('00000000-0000-4000-8000-0000000000c1', '${ANA}', 'Inter', 'Reserva', 'Cofrinho', 100, 'x', 'manual');`);
+}, 60_000);
+
+describe('banco de dados', () => {
+  it('toda tabela tem RLS ligado', async () => {
+    await db.exec('reset role');
+    expect(
+      await rows(
+        `select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = 'public' and relkind = 'r' and not relrowsecurity`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('quem não entrou não lê nada', async () => {
+    await as(null);
+    await expect(rows('select * from financial_entries')).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(
+      rows('select rename_account($1, $2)', ['a', 'b']),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it('uma pessoa não vê, não muda e não grava nada da outra', async () => {
+    await db.exec('reset role');
+    const tables = (
+      await rows(
+        `select c.relname t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         join pg_attribute a on a.attrelid = c.oid and a.attname = 'user_id'
+         where n.nspname = 'public' and relkind = 'r' and relname not like 'security_%'`,
+      )
+    ).map((row) => row.t as string);
+    expect(tables.length).toBeGreaterThan(15);
+    await as(BIA);
+    for (const table of tables)
+      expect(await rows(`select * from ${table}`), table).toEqual([]);
+    await db.exec(
+      `update financial_entries set amount = 1; delete from payment_cards;`,
+    );
+    await expect(
+      rows(
+        `insert into financial_entries(user_id, entry_type, amount, description, account, occurred_at)
+         values ($1, 'expense', 1, 'x', 'y', now())`,
+        [ANA],
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      rows(
+        `insert into transactions(user_id, piggy_bank_id, kind, amount, occurred_at)
+         values ($1, '00000000-0000-4000-8000-0000000000c1', 'deposit', 1, now())`,
+        [BIA],
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await as(ANA);
+    expect(await rows('select amount from financial_entries')).toEqual([
+      { amount: '10.00' },
+    ]);
+    expect(await rows('select 1 from payment_cards')).toHaveLength(2);
+  });
+
+  it('ninguém lê as chaves de segurança pelo navegador', async () => {
+    await as(ANA);
+    await expect(rows('select * from security_credentials')).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(
+      rows(`select vetra_acquire_budget('x', 'security')`),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it('com biometria ligada, a sessão travada não lê nada', async () => {
+    await db.exec('reset role');
+    await db.exec(
+      `insert into security_credentials(id, user_id, public_key) values ('k', '${ANA}', 'k')`,
+    );
+    await as(ANA);
+    expect(await rows('select 1 from financial_entries')).toEqual([]);
+    await db.exec('reset role');
+    await db.exec('delete from security_credentials');
+    await as(ANA);
+    expect(await rows('select 1 from financial_entries')).toHaveLength(1);
+  });
+
+  it('parcela em qualquer cartão de crédito, sem perder centavo', async () => {
+    await as(ANA);
+    const made = await rows(
+      `select amount from create_installment_purchase(100, 'Tênis', 'Compras', 'Nubank', now(), 3)`,
+    );
+    expect(made.map((row) => row.amount)).toEqual(['33.34', '33.33', '33.33']);
+    await expect(
+      rows(
+        `select * from create_installment_purchase(100, 'x', 'Compras', 'Conta Inter', now(), 3)`,
+      ),
+    ).rejects.toThrow(/cartão de crédito/);
+  });
+
+  it('cartão não toma o nome de uma conta', async () => {
+    await as(ANA);
+    await expect(
+      rows(`select save_card('Conta Inter', 'inter', 1, 8, null)`),
+    ).rejects.toThrow(/Já existe/);
+  });
+
+  it('renomear leva tudo junto', async () => {
+    await as(ANA);
+    await db.exec(`
+      insert into card_invoice_payments(user_id, account, invoice_due, amount, paid_at, paid_from)
+        values ('${ANA}', 'Nubank', '2026-12-08', 5, now(), 'Conta Inter');
+      insert into account_transfers(user_id, from_account, to_account, amount, occurred_at)
+        values ('${ANA}', 'Conta Inter', 'Dinheiro', 5, now());
+      select rename_account('Conta Inter', 'Inter');
+      select rename_account('Nubank', 'Roxinho');`);
+    expect(
+      await rows('select account, paid_from from card_invoice_payments'),
+    ).toEqual([{ account: 'Roxinho', paid_from: 'Inter' }]);
+    expect(await rows('select from_account from account_transfers')).toEqual([
+      { from_account: 'Inter' },
+    ]);
+    expect(
+      await rows(
+        `select distinct account from financial_entries order by account`,
+      ),
+    ).toEqual([{ account: 'Inter' }, { account: 'Roxinho' }]);
+  });
+
+  it('lembra da assinatura de amanhã uma vez só', async () => {
+    await as(ANA);
+    await db.exec(`insert into recurring_expenses(user_id, merchant, account, amount, next_date, billing_day)
+      values ('${ANA}', 'Netflix', 'Roxinho', 44.9, (now() at time zone 'America/Sao_Paulo')::date + 1, 1)`);
+    await rows('select create_due_reminders()');
+    await rows('select create_due_reminders()');
+    expect(
+      await rows(`select body from app_notifications where title = 'Netflix'`),
+    ).toEqual([{ body: 'Cobra amanhã em Roxinho: R$ 44,90.' }]);
+  });
+
+  it('apagar a conta apaga todos os dados dela', async () => {
+    await db.exec('reset role');
+    await db.exec(`delete from auth.users where id = '${ANA}'`);
+    for (const table of [
+      'financial_entries',
+      'payment_cards',
+      'piggy_banks',
+      'card_cycles',
+      'account_transfers',
+      'app_notifications',
+    ])
+      expect(await rows(`select 1 from ${table}`), table).toEqual([]);
+  });
+});

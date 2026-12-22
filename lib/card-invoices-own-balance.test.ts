@@ -39,6 +39,22 @@ describe('o que falta pagar sem as compras fora das contas', () => {
     ).toBe('150.00');
   });
 
+  it('estorno fora das contas em `refunds` devolve a compra estornada', () => {
+    // Nubank, jan/2027: parcela cancelada + estorno; o resto é dele.
+    expect(
+      ownBalance(
+        invoice({
+          balance: '32.70',
+          entries: [
+            entry('2026-11-28', 106.48),
+            entry('2026-11-27', 219.9, true),
+          ],
+          refunds: [entry('2026-11-29', 219.9, true, 'income')],
+        }),
+      ).toFixed(2),
+    ).toBe('32.70');
+  });
+
   it('fora das contas já paga com antecipação não sai de novo (Nubank, 19/11)', () => {
     // Debora + Uber + Cinemark + Prime pagos antes (crédito da anterior);
     // falta só o que chegou depois.

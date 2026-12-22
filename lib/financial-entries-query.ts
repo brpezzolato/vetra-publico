@@ -4,7 +4,7 @@ import { toTotalsView } from './entry-share';
 
 // Reads every page so totals never stop at 500 entries.
 // Exclui por padrão os "fora das contas" (somem do resumo, gráficos,
-// calendário, simulador e Vetra AI); fatura e lista pedem todos. Compra
+// calendário e simulador); fatura e lista pedem todos. Compra
 // dividida vem com a parte em `amount` e o cheio em `full_amount`
 // (lib/entry-share.ts); quem pede os de fora recebe o valor cheio.
 export async function loadFinancialEntries(
@@ -12,7 +12,9 @@ export async function loadFinancialEntries(
   { includeExcluded = false }: { includeExcluded?: boolean } = {},
 ) {
   const entries: FinancialEntry[] = [];
-  const pageSize = 500;
+  // O teto do PostgREST do projeto é 1000 linhas: com 500 eram duas idas em
+  // sequência para ~750 lançamentos (09/12/2026).
+  const pageSize = 1000;
   for (let offset = 0; ; offset += pageSize) {
     let query = client.from('financial_entries').select('*');
     if (!includeExcluded) query = query.eq('excluded_from_totals', false);

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { FinancialEntry } from './financial-tracker';
-import { monthlyRecap, recapDefaultMonth, recapIsFresh } from './monthly-recap';
+import {
+  monthlyRecap,
+  monthlyRecapDetails,
+  recapDefaultMonth,
+  recapIsFresh,
+} from './monthly-recap';
 
 const e = (
   id: string,
@@ -17,7 +22,6 @@ const e = (
   account: 'Nubank',
   occurred_at: `${day}T15:00:00Z`,
   source: 'manual',
-  external_id: null,
   created_at: '',
   updated_at: '',
   ...extra,
@@ -131,5 +135,77 @@ describe('monthlyRecap', () => {
     // 03h30 UTC é 00h30 de 1º/10 em São Paulo: setembro já fechou.
     expect(recapIsFresh(new Date('2026-10-03T20:00:00Z'))).toBe(true);
     expect(recapIsFresh(new Date('2026-10-04T12:00:00Z'))).toBe(false);
+  });
+});
+
+describe('monthlyRecapDetails', () => {
+  it('compara com a média dos meses anteriores e mostra o ritmo', () => {
+    const details = monthlyRecapDetails(
+      [
+        e('j', '2026-06-10', '300'),
+        e('a', '2026-07-10', '100'),
+        e('b', '2026-08-10', '200'),
+        e('c', '2026-09-02', '50'),
+        e('d', '2026-09-20', '250'),
+      ],
+      '2026-09',
+      end,
+    );
+    expect(details.average).toMatchObject({ spent: '200.00', months: 3 });
+    expect(details.average?.deltaPercent).toBe(50);
+    expect(details.pace.current).toHaveLength(30);
+    expect(details.pace.current[1]).toBe(50);
+    expect(details.pace.current.at(-1)).toBe(300);
+    expect(details.perDay).toBe('10.00');
+  });
+
+  it('separa parcelados novos, parcelas antigas e assinaturas', () => {
+    const details = monthlyRecapDetails(
+      [
+        e('n', '2026-09-05', '100', {
+          description: 'Tênis',
+          installment_group_id: 'g',
+          installment_number: 1,
+          installment_total: 5,
+          installment_purchase_total: '500',
+        }),
+        e('o', '2026-09-06', '80', {
+          installment_group_id: 'h',
+          installment_number: 3,
+          installment_total: 6,
+        }),
+        e('s', '2026-09-07', '40', { recurring_expense_id: 'r' }),
+      ],
+      '2026-09',
+      end,
+    );
+    expect(details.newInstallments).toMatchObject({
+      count: 1,
+      total: '500.00',
+      monthly: '100.00',
+      remaining: '400.00',
+    });
+    expect(details.oldInstallments).toEqual({ count: 1, total: '80.00' });
+    expect(details.subscriptions).toEqual({ count: 1, total: '40.00' });
+    expect(details.biggestPurchases.map((item) => item.amount)).toEqual([
+      '500.00',
+      '40.00',
+    ]);
+  });
+
+  it('categorias trazem a variação contra o mês anterior', () => {
+    const details = monthlyRecapDetails(
+      [
+        e('a', '2026-08-05', '100', { category: 'Mercado' }),
+        e('b', '2026-09-05', '60', { category: 'Mercado' }),
+        e('c', '2026-09-06', '30', { category: 'Lazer' }),
+      ],
+      '2026-09',
+      end,
+    );
+    expect(details.categories).toMatchObject([
+      { name: 'Mercado', delta: '-40.00' },
+      { name: 'Lazer', delta: '30.00' },
+    ]);
   });
 });

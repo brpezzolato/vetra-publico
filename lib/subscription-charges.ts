@@ -7,14 +7,13 @@ import {
 } from './expense-insights';
 import type { FinancialEntry } from './financial-tracker';
 
-/* Cobranças do banco vinculadas às assinaturas.
+/* Lançamentos vinculados às assinaturas.
 
-   O nome cadastrado quase nunca é o que o banco manda ("Icloud +" vem como
-   "Apple", "Amazom Prime" como "Amazon Prime", "HBO Max" como
-   "MP *HBOMAXASSINO…"), e o cartão às vezes é outro. Um lançamento vira
-   cobrança da assinatura quando:
-   - o nome bate (palavra do nome, apelido conhecido ou o nome do banco já
-     aprendido, aceitando uma letra trocada), e
+   O nome do lançamento nem sempre é o cadastrado ("Icloud +" vira "Apple",
+   "Amazom Prime" vira "Amazon Prime"), e o cartão às vezes é outro. Um
+   lançamento vira cobrança da assinatura quando:
+   - o nome bate (palavra do nome ou apelido conhecido, aceitando uma letra
+     trocada), e
    - o valor fica a até 20% do cadastrado (preço sobe), e
    - o dia fica a até 5 dias do dia de cobrança (anual: no mesmo mês).
    O cartão não precisa bater: a assinatura passa a mostrar onde caiu.
@@ -27,7 +26,6 @@ export type ChargeEntry = Pick<
   FinancialEntry,
   'id' | 'entry_type' | 'amount' | 'description' | 'account' | 'occurred_at'
 > & {
-  bank_description?: string | null;
   installment_group_id?: string | null;
   installment_total?: number | null;
   recurring_expense_id?: string | null;
@@ -43,7 +41,7 @@ export type SubscriptionLike = Pick<
   | 'next_date'
   | 'billing_day'
   | 'frequency'
-> & { bank_label?: string | null; paid_by_me?: boolean };
+> & { paid_by_me?: boolean };
 
 export type SubscriptionStatus =
   /** Caiu neste ciclo; a próxima é no mês (ou ano) seguinte. */
@@ -167,14 +165,12 @@ export function subscriptionTerms(item: SubscriptionLike) {
   const terms = new Set(own);
   for (const word of [...own, compact])
     for (const alias of ALIASES[word] ?? []) terms.add(alias);
-  if (item.bank_label)
-    for (const word of words(item.bank_label)) terms.add(word);
   return [...terms];
 }
 
-/** O nome do lançamento (exibido ou do banco) lembra a assinatura? */
+/** O nome do lançamento lembra a assinatura? */
 export function nameMatches(terms: string[], entry: ChargeEntry) {
-  const text = `${entry.description} ${entry.bank_description ?? ''}`;
+  const text = entry.description;
   const compact = normalize(text).replace(/ /g, '');
   const entryWords = words(text);
   return terms.some(
@@ -363,16 +359,14 @@ export function matchSubscriptions(
 
 /**
  * O que gravar na assinatura depois do vínculo: a próxima data, o dia de
- * verdade, o cartão onde caiu e o nome do banco (se ainda não tinha).
+ * verdade e o cartão onde caiu.
  */
 export function subscriptionPatch(
   item: SubscriptionLike,
   match: SubscriptionMatch,
 ) {
   const patch: Partial<
-    Pick<RecurringExpense, 'next_date' | 'billing_day' | 'account'> & {
-      bank_label: string;
-    }
+    Pick<RecurringExpense, 'next_date' | 'billing_day' | 'account'>
   > = {};
   if (!match.last) return patch;
   if (match.status === 'paid' && match.nextDate !== item.next_date)
@@ -380,7 +374,5 @@ export function subscriptionPatch(
   if (match.billingDay !== item.billing_day)
     patch.billing_day = match.billingDay;
   if (match.last.account !== item.account) patch.account = match.last.account;
-  const label = (match.last.bank_description || match.last.description).trim();
-  if (!item.bank_label && label) patch.bank_label = label.slice(0, 200);
   return patch;
 }

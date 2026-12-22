@@ -1,66 +1,42 @@
-/** `short` é o nome do banco sozinho, para chip e rótulo curto. */
-export const CARD_BANKS = [
-  { id: 'flash', name: 'Flash Benefícios', short: 'Flash', color: '#ff278d' },
-  { id: 'itau', name: 'Itaú Platinum', short: 'Itaú', color: '#ff6900' },
-  { id: 'nubank', name: 'Nubank Gold', short: 'Nubank', color: '#820ad1' },
-  { id: 'picpay', name: 'PicPay', short: 'PicPay', color: '#080808' },
-  {
-    id: 'mercado-pago',
-    name: 'Mercado Pago',
-    short: 'Mercado Pago',
-    color: '#ffe600',
-  },
-  { id: 'santander', name: 'Santander', short: 'Santander', color: '#ec0000' },
-] as const;
+import { BANKS, isBankId, suggestedBank, type BankId } from './banks';
 
-/** O nome curto do banco de um cartão; "Cartão" quando não é um dos
- * conhecidos. */
-export const cardBankName = (bankId: CardBankId) =>
-  CARD_BANKS.find((bank) => bank.id === bankId)?.short ?? 'Cartão';
-export type CardBankId = (typeof CARD_BANKS)[number]['id'] | 'other';
+export type CardBankId = BankId;
 export type PaymentMethodId = CardBankId | 'pix';
+
+/**
+ * Tudo com que se paga: cartão de crédito (`credit`) ou conta (`account`:
+ * débito, Pix, carteira, vale). As duas moram na mesma tabela
+ * (`payment_cards`), com nome único por pessoa: é o nome que vai em
+ * `financial_entries.account`.
+ */
 export type PaymentCard = {
   user_id: string;
   account: string;
   bank_id: CardBankId;
-  /** Aparece nas faturas (Faturas, calendário, página do banco, Vetra AI). */
+  kind: 'credit' | 'account';
+  /** Aparece nas faturas (Faturas, calendário, página do banco). */
   show_in_invoices?: boolean;
-  /** A queda do limite vira "compra a chegar" até a compra chegar do banco. */
-  count_limit_drops?: boolean;
-  /** A outra função do mesmo plástico (débito ↔ crédito). */
-  same_card_as?: string | null;
+  /** Limite informado pela pessoa (só cartão). */
+  credit_limit?: number | string | null;
+  /** Saldo informado e o instante em que valia (só conta; lib/account-balance.ts). */
+  opening_balance?: number | string | null;
+  opening_at?: string | null;
   created_at: string;
   updated_at: string;
 };
 
-export function suggestedCardBank(account: string): CardBankId {
-  const normalized = account
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  const matches: [CardBankId, RegExp][] = [
-    ['flash', /\bflash\b/],
-    ['picpay', /\bpic\s?pay\b/],
-    ['nubank', /\bnubank\b|\bnu\b/],
-    ['itau', /\bitau\b|\bitaucard\b/],
-    ['mercado-pago', /\bmercado\s?pago\b/],
-    ['santander', /\bsantander\b/],
-  ];
-  return (
-    matches.find(([, pattern]) => pattern.test(normalized))?.[0] ?? 'other'
-  );
-}
+export const isCreditCard = (card: Pick<PaymentCard, 'kind'>) =>
+  card.kind === 'credit';
+export const isAccount = (card: Pick<PaymentCard, 'kind'>) =>
+  card.kind === 'account';
 
 export function resolveCardBank(
   account: string,
   cards: PaymentCard[],
 ): CardBankId {
   const saved = cards.find((card) => card.account === account.trim());
-  if (saved)
-    return CARD_BANKS.some((bank) => bank.id === saved.bank_id)
-      ? saved.bank_id
-      : 'other';
-  return suggestedCardBank(account);
+  if (saved) return isBankId(saved.bank_id) ? saved.bank_id : 'other';
+  return suggestedBank(account);
 }
 
 export function resolvePaymentMethod(
@@ -123,13 +99,8 @@ export function sortPaymentCardsByUsage(
  * Brand colour per payment method, shared so every screen paints a method
  * the same way. Includes `other` and Pix.
  */
-export const PAYMENT_METHOD_COLOUR: Record<PaymentMethodId, string> = {
-  nubank: '#820ad1',
-  picpay: '#21c25e',
-  itau: '#ff6600',
-  'mercado-pago': '#ffe600',
-  santander: '#ec0000',
-  flash: '#ff2a91',
+export const PAYMENT_METHOD_COLOUR = {
+  ...Object.fromEntries(BANKS.map((bank) => [bank.id, bank.color])),
   pix: '#32bcad',
   other: 'var(--muted-foreground)',
-};
+} as Record<PaymentMethodId, string>;

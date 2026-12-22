@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionUser } from '@/lib/supabase/session-user';
 import { useMemo, useState } from 'react';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
@@ -89,9 +90,7 @@ export function ReviewQueueView({
               );
               if (error) throw error;
               // Resolvida: não volta mais à fila (o nome antigo e o novo).
-              const {
-                data: { user },
-              } = await supabase.auth.getUser();
+              const user = await sessionUser(supabase);
               if (user)
                 await supabase.from('expense_reviews').upsert(
                   [card.description, name].map((value) => ({
@@ -107,9 +106,7 @@ export function ReviewQueueView({
               );
             }}
             onSkip={async () => {
-              const {
-                data: { user },
-              } = await supabase.auth.getUser();
+              const user = await sessionUser(supabase);
               if (user)
                 await supabase
                   .from('expense_reviews')

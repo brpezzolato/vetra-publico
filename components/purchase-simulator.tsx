@@ -1,21 +1,27 @@
 'use client';
 
+import { dateFormat } from '@/lib/intl-cache';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
 import {
-  CalendarClock,
-  Calculator,
+  CalendarDays,
+  Check,
   CreditCard,
-  Gauge,
+  Minus,
+  PiggyBank as PiggyBankIcon,
+  Plus,
   ReceiptText,
   Repeat2,
-  Scale,
+  ShoppingBag,
+  Target,
+  TicketPercent,
 } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import { DateInput } from '@/components/date-input';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -24,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { GroupedRow, GroupedSection, RowIcon } from '@/components/grouped-list';
 import {
   saoDate,
   type CardCycle,
@@ -37,18 +44,38 @@ import {
   type PaymentOption,
 } from '@/lib/installment-vs-cash';
 import { useVaultData } from '@/lib/use-vault-data';
+import { useSettled } from '@/lib/screen-transition';
 import type { PiggyBank } from '@/lib/domain';
 import { Private } from '@/components/private-value';
 import { money } from '@/lib/money';
+import { cn } from '@/lib/utils';
+
+/* Simulador de compra no jeito do iPhone: o valor em destaque no topo
+   (como no Apple Pay), parcelas por toque, e o resultado em listas
+   agrupadas. Nada é salvo, exceto o orçamento, neste aparelho. */
 
 const monthLabel = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     month: 'short',
     year: 'numeric',
     timeZone: 'UTC',
   })
     .format(new Date(`${value}T12:00:00Z`))
     .replace('.', '');
+
+const longMonthLabel = (yearMonth: string) =>
+  dateFormat('pt-BR', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${yearMonth}-15T12:00:00Z`));
+
+const MIN_INSTALLMENTS = 1;
+const MAX_INSTALLMENTS = 36;
+const QUICK_INSTALLMENTS = [1, 2, 3, 6, 10, 12, 18, 24];
+
+const clampInstallments = (value: number) =>
+  Math.max(MIN_INSTALLMENTS, Math.min(MAX_INSTALLMENTS, value || 1));
 
 export function PurchaseSimulator({
   entries,
@@ -64,6 +91,7 @@ export function PurchaseSimulator({
   initialError: string;
 }) {
   const router = useRouter();
+  const settled = useSettled();
   const orderedCards = useMemo(
     () =>
       sortPaymentCardsByUsage(
@@ -76,7 +104,7 @@ export function PurchaseSimulator({
   );
   const [amount, setAmount] = useState('');
   const [budget, setBudget] = useState('');
-  const [installments, setInstallments] = useState('1');
+  const [installments, setInstallments] = useState(1);
   const [account, setAccount] = useState(orderedCards[0]?.account ?? '');
   const [purchaseDate, setPurchaseDate] = useState(saoDate(new Date()));
   useEffect(() => {
@@ -86,11 +114,12 @@ export function PurchaseSimulator({
   const numericAmount = new Decimal(amount.replace(/\D/g, '') || 0).div(100);
   const numericBudget = new Decimal(budget.replace(/\D/g, '') || 0).div(100);
   const cycle = cycles.find((item) => item.account === account);
+  const selectedCard = orderedCards.find((card) => card.account === account);
   const projections =
     cycle && numericAmount.gt(0)
       ? simulatePurchaseInvoices({
           total: numericAmount,
-          installments: Math.max(1, Math.min(36, Number(installments) || 1)),
+          installments: clampInstallments(installments),
           purchaseDate,
           cycle,
         })
@@ -121,6 +150,7 @@ export function PurchaseSimulator({
   const budgetRemaining = numericBudget.gt(0)
     ? numericBudget.minus(estimatedMonth)
     : null;
+  const overBudget = budgetRemaining?.isNegative() ?? false;
 
   const maskMoney = (value: string, setter: (value: string) => void) => {
     const digits = value.replace(/\D/g, '').slice(0, 16);
@@ -129,238 +159,326 @@ export function PurchaseSimulator({
     return digits ? new Decimal(digits).div(100).toFixed(2) : '';
   };
 
+  const stepInstallments = (delta: number) =>
+    setInstallments((current) => clampInstallments(current + delta));
+
+  /* Barra do mês: gasto, assinaturas e a parcela desta compra, numa escala
+     que vai até o orçamento (ou até a estimativa, se passar dele). */
+  const scale = Decimal.max(estimatedMonth, numericBudget);
+  const share = (part: Decimal) =>
+    scale.gt(0) ? part.div(scale).times(100).toNumber() : 0;
+  const segments = [
+    { key: 'spent', value: spentThisMonth, color: 'bg-sky-500' },
+    { key: 'subs', value: monthlySubscriptions, color: 'bg-violet-500' },
+    { key: 'purchase', value: firstInstallment, color: 'bg-orange-500' },
+  ].filter((item) => item.value.gt(0));
+
   return (
     <main className="min-h-dvh bg-background pb-[max(2rem,env(safe-area-inset-bottom))]">
       <AppHeader onRefresh={() => router.refresh()} />
-      <div className="app-container space-y-6 py-7 md:py-10">
-        <NavigationBackButton />
-        <section>
-          <p className="text-xs uppercase tracking-[.18em] text-muted-foreground">
-            Antes de comprar
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">
-            Simulador de compra
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Veja como uma compra pesa no mês e em quais faturas cada parcela
-            cairia. Nada é salvo.
-          </p>
-        </section>
+      <div className="app-container mx-auto max-w-2xl pt-4 pb-28 md:py-9">
+        <NavigationBackButton fallback="/" className="mb-4" />
+        <h1 className="text-[34px] leading-none font-bold tracking-[-0.02em]">
+          Simulador
+        </h1>
+        <p className="mt-2 text-[15px] leading-snug text-muted-foreground">
+          Veja como uma compra pesa no mês e em quais faturas cada parcela
+          cairia. Nada é salvo.
+        </p>
+
         {initialError && (
-          <p
-            role="alert"
-            className="rounded-2xl border border-destructive p-4 text-sm text-destructive"
-          >
+          <p role="alert" className="mt-4 text-sm text-destructive">
             Não foi possível carregar todos os dados do simulador.
           </p>
         )}
-        <section className="grid gap-6 lg:grid-cols-[minmax(0,.8fr)_minmax(22rem,1.2fr)]">
-          <div className="rounded-3xl border bg-card p-5 shadow-sm md:p-6">
-            <div className="mb-5 flex items-center gap-3">
-              <span className="grid size-10 place-items-center rounded-2xl bg-muted">
-                <Calculator className="size-5" />
-              </span>
-              <div>
-                <h2 className="font-semibold">Cenário</h2>
-                <p className="text-xs text-muted-foreground">
-                  Ajuste os valores para comparar
+
+        {/* Destaque: o valor e as parcelas, o que mais se mexe na tela. */}
+        <section className="mt-6 rounded-[22px] bg-card px-4 pt-5 pb-5 ring-1 ring-border/60">
+          <label
+            htmlFor="simulation-amount"
+            className="block text-center text-[13px] font-medium text-muted-foreground"
+          >
+            Valor da compra
+          </label>
+          <Input
+            id="simulation-amount"
+            inputMode="numeric"
+            autoComplete="off"
+            value={amount}
+            onChange={(event) => maskMoney(event.target.value, setAmount)}
+            placeholder="R$ 0,00"
+            className="mt-1 h-16 border-transparent bg-transparent text-center text-[40px] font-bold tracking-[-0.02em] tabular-nums shadow-none placeholder:text-muted-foreground/50 md:text-[40px] dark:bg-transparent"
+          />
+
+          <fieldset className="m-0 mt-4 min-w-0 border-0 border-t border-border/60 p-0 pt-4">
+            <legend className="sr-only">Parcelas</legend>
+            <p
+              aria-hidden="true"
+              className="text-center text-[13px] font-medium text-muted-foreground"
+            >
+              Parcelas
+            </p>
+            <div className="mt-2 flex items-center justify-center gap-5">
+              <Button
+                variant="glass-quiet"
+                size="icon"
+                className="size-11 rounded-full"
+                aria-label="Uma parcela a menos"
+                disabled={installments <= MIN_INSTALLMENTS}
+                onClick={() => stepInstallments(-1)}
+              >
+                <Minus className="size-5" />
+              </Button>
+              <div className="min-w-32 text-center" aria-live="polite">
+                <p className="text-2xl font-semibold tabular-nums">
+                  {installments}x
+                </p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">
+                  {projections[0] ? (
+                    <>
+                      {installments === 1 ? 'parcela única de ' : 'de '}
+                      <Private>{money(projections[0].amount)}</Private>
+                    </>
+                  ) : installments === 1 ? (
+                    'parcela única'
+                  ) : (
+                    `${installments} parcelas`
+                  )}
                 </p>
               </div>
-            </div>
-            <div className="grid gap-5">
-              <label htmlFor="simulation-amount" className="grid gap-2 text-sm">
-                Valor da compra
-                <Input
-                  id="simulation-amount"
-                  inputMode="numeric"
-                  value={amount}
-                  onChange={(event) => maskMoney(event.target.value, setAmount)}
-                  placeholder="R$ 0,00"
-                />
-              </label>
-              <label htmlFor="simulation-card" className="grid gap-2 text-sm">
-                Cartão
-                <Select
-                  value={account}
-                  onValueChange={(value) => value && setAccount(value)}
-                >
-                  <SelectTrigger
-                    id="simulation-card"
-                    className="w-full overflow-hidden"
-                  >
-                    <SelectValue placeholder="Escolha um cartão" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {orderedCards.map((card) => (
-                      <SelectItem key={card.account} value={card.account}>
-                        <PaymentCardIcon bankId={card.bank_id} />
-                        <span className="truncate">{card.account}</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <label
-                  htmlFor="simulation-installments"
-                  className="grid gap-2 text-sm"
-                >
-                  Parcelas
-                  <Input
-                    id="simulation-installments"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={36}
-                    value={installments}
-                    onChange={(event) => setInstallments(event.target.value)}
-                  />
-                </label>
-                <div className="grid gap-2 text-sm">
-                  Data da compra
-                  <DateInput
-                    id="simulation-date"
-                    value={purchaseDate}
-                    onValueChange={setPurchaseDate}
-                  />
-                </div>
-              </div>
-              <label htmlFor="simulation-budget" className="grid gap-2 text-sm">
-                Orçamento mensal (opcional)
-                <Input
-                  id="simulation-budget"
-                  inputMode="numeric"
-                  value={budget}
-                  onChange={(event) => {
-                    const raw = maskMoney(event.target.value, setBudget);
-                    window.localStorage.setItem('vetra:monthly-budget', raw);
-                  }}
-                  placeholder="R$ 0,00"
-                />
-                <span className="text-xs text-muted-foreground">
-                  Fica salvo somente neste aparelho para novas simulações.
-                </span>
-              </label>
-            </div>
-          </div>
-          <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Metric
-                icon={<ReceiptText />}
-                label="Já gasto no mês"
-                value={money(spentThisMonth)}
-              />
-              <Metric
-                icon={<Repeat2 />}
-                label="Assinaturas previstas"
-                value={money(monthlySubscriptions)}
-              />
-              <Metric
-                icon={<Gauge />}
-                label="Estimativa após compra"
-                value={money(estimatedMonth)}
-                tone={budgetRemaining?.isNegative() ? 'danger' : undefined}
-              />
-            </div>
-            {budgetRemaining && (
-              <div
-                className={`rounded-2xl border p-4 text-sm ${budgetRemaining.isNegative() ? 'border-red-500/30 bg-red-500/5 text-red-500' : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-500'}`}
+              <Button
+                variant="glass-quiet"
+                size="icon"
+                className="size-11 rounded-full"
+                aria-label="Uma parcela a mais"
+                disabled={installments >= MAX_INSTALLMENTS}
+                onClick={() => stepInstallments(1)}
               >
-                <strong>
-                  {budgetRemaining.isNegative()
-                    ? 'Ultrapassa o orçamento em '
-                    : 'Sobra no orçamento: '}
-                  <Private>{money(budgetRemaining.abs())}</Private>
-                </strong>
+                <Plus className="size-5" />
+              </Button>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {QUICK_INSTALLMENTS.map((value) => (
+                <Button
+                  key={value}
+                  size="sm"
+                  variant={installments === value ? 'glass' : 'glass-quiet'}
+                  aria-pressed={installments === value}
+                  className="h-11 min-w-12 px-3 text-sm tabular-nums"
+                  onClick={() => setInstallments(value)}
+                >
+                  {value}x
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+        </section>
+
+        <GroupedSection
+          title="Como vai pagar"
+          footer="O orçamento fica salvo somente neste aparelho para novas simulações."
+        >
+          <GroupedRow
+            icon={
+              selectedCard ? (
+                <PaymentCardIcon bankId={selectedCard.bank_id} />
+              ) : (
+                <RowIcon icon={CreditCard} />
+              )
+            }
+            title={<label htmlFor="simulation-card">Cartão</label>}
+            trailing={
+              <Select
+                value={account}
+                onValueChange={(value) => value && setAccount(value)}
+              >
+                <SelectTrigger
+                  id="simulation-card"
+                  className="max-w-[58vw] min-w-0 overflow-hidden sm:max-w-72"
+                >
+                  <SelectValue placeholder="Escolha um cartão" />
+                </SelectTrigger>
+                <SelectContent
+                  align="end"
+                  className="w-auto min-w-(--anchor-width)"
+                >
+                  {orderedCards.map((card) => (
+                    <SelectItem key={card.account} value={card.account}>
+                      <PaymentCardIcon bankId={card.bank_id} />
+                      <span className="truncate">{card.account}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+          />
+          <GroupedRow
+            icon={<RowIcon icon={CalendarDays} />}
+            title={<label htmlFor="simulation-date">Data da compra</label>}
+            trailing={
+              <DateInput
+                id="simulation-date"
+                value={purchaseDate}
+                onValueChange={setPurchaseDate}
+                className="w-40 shrink-0"
+              />
+            }
+          />
+          <GroupedRow
+            icon={<RowIcon icon={Target} />}
+            title={<label htmlFor="simulation-budget">Orçamento do mês</label>}
+            subtitle="Opcional"
+            trailing={
+              <Input
+                id="simulation-budget"
+                inputMode="numeric"
+                autoComplete="off"
+                value={budget}
+                onChange={(event) => {
+                  const raw = maskMoney(event.target.value, setBudget);
+                  window.localStorage.setItem('vetra:monthly-budget', raw);
+                }}
+                placeholder="R$ 0,00"
+                className="w-36 shrink-0 text-right tabular-nums"
+              />
+            }
+          />
+        </GroupedSection>
+
+        <GroupedSection title={`Como fica ${longMonthLabel(month)}`}>
+          <div className="px-4 pt-4 pb-4">
+            <p className="text-[13px] text-muted-foreground">
+              Estimativa após compra
+            </p>
+            <p
+              data-private-value
+              className={cn(
+                'mt-1 text-[34px] leading-none font-bold tracking-[-0.02em] tabular-nums',
+                overBudget && 'text-red-500',
+              )}
+            >
+              {money(estimatedMonth)}
+            </p>
+            {budgetRemaining && (
+              <p
+                className={cn(
+                  'mt-2 text-[15px] font-medium',
+                  overBudget
+                    ? 'text-red-500'
+                    : 'text-emerald-600 dark:text-emerald-400',
+                )}
+              >
+                {overBudget
+                  ? 'Ultrapassa o orçamento em '
+                  : 'Sobra no orçamento: '}
+                <Private>{money(budgetRemaining.abs())}</Private>
+              </p>
+            )}
+            {segments.length > 0 && (
+              <div
+                aria-hidden="true"
+                className="mt-4 flex h-2.5 gap-0.5 overflow-clip rounded-full bg-muted"
+              >
+                {segments.map((item) => (
+                  <span
+                    key={item.key}
+                    className={cn('h-full', item.color)}
+                    style={{ width: `${share(item.value)}%` }}
+                  />
+                ))}
               </div>
             )}
-            <section className="rounded-3xl border bg-card p-5 shadow-sm md:p-6">
-              <div className="flex items-center gap-3">
-                <span className="grid size-10 place-items-center rounded-2xl bg-muted">
-                  <CreditCard className="size-5" />
-                </span>
-                <div>
-                  <h2 className="font-semibold">Impacto nas faturas</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Fechamento e vencimento do cartão selecionado
-                  </p>
-                </div>
-              </div>
-              <div className="mt-5 space-y-2">
-                {projections.map((item) => (
-                  <div
-                    key={item.installment}
-                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-background/40 p-4"
-                  >
-                    <span className="grid size-9 place-items-center rounded-xl bg-muted text-xs font-semibold">
-                      {item.installment}/{projections.length}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-medium capitalize">
-                        Fatura de {monthLabel(item.due)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        <CalendarClock className="mr-1 inline size-3" /> vence
-                        em {item.due.split('-').reverse().join('/')}
-                      </p>
-                    </div>
-                    <strong className="tabular-nums">
-                      {money(item.amount)}
-                    </strong>
-                  </div>
-                ))}
-                {!projections.length && (
-                  <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-                    Informe o valor e escolha um cartão configurado para
-                    visualizar as próximas faturas.
-                  </div>
-                )}
-              </div>
-            </section>
-            {cycle && numericAmount.gt(0) && (
-              <InstallmentComparison
-                installments={projections}
-                singleDue={
-                  simulatePurchaseInvoices({
-                    total: numericAmount,
-                    installments: 1,
-                    purchaseDate,
-                    cycle,
-                  })[0]!.due
-                }
-              />
+            {budgetRemaining && (
+              <p className="mt-1.5 text-right text-xs text-muted-foreground">
+                Orçamento <Private>{money(numericBudget)}</Private>
+              </p>
             )}
           </div>
-        </section>
+          <div className="shadow-[inset_0_1px_0_var(--border)]">
+            <GroupedRow
+              icon={<RowIcon icon={ReceiptText} />}
+              title="Já gasto no mês"
+              trailing={<MoneyValue value={spentThisMonth} />}
+            />
+            <GroupedRow
+              icon={<RowIcon icon={Repeat2} />}
+              title="Assinaturas previstas"
+              trailing={<MoneyValue value={monthlySubscriptions} />}
+            />
+            <GroupedRow
+              icon={<RowIcon icon={ShoppingBag} />}
+              title="Esta compra no mês"
+              subtitle={
+                projections.length > 1 ? 'Só a primeira parcela' : undefined
+              }
+              trailing={<MoneyValue value={firstInstallment} />}
+            />
+          </div>
+        </GroupedSection>
+
+        <GroupedSection
+          title="Em quais faturas cai"
+          footer={
+            selectedCard
+              ? `Pelo fechamento e vencimento do cartão ${selectedCard.account}.`
+              : 'Fechamento e vencimento do cartão selecionado.'
+          }
+        >
+          {projections.map((item) => (
+            <GroupedRow
+              key={item.installment}
+              icon={
+                <span
+                  aria-hidden="true"
+                  className="grid h-8 min-w-9 shrink-0 place-items-center rounded-[9px] bg-muted px-1 text-[11px] font-semibold tabular-nums"
+                >
+                  {item.installment}/{projections.length}
+                </span>
+              }
+              title={
+                <span className="capitalize">
+                  Fatura de {monthLabel(item.due)}
+                </span>
+              }
+              subtitle={`vence em ${item.due.split('-').reverse().join('/')}`}
+              trailing={
+                <Private className="text-[15px] font-semibold tabular-nums">
+                  {money(item.amount)}
+                </Private>
+              }
+            />
+          ))}
+          {!projections.length && (
+            <p className="px-4 py-6 text-center text-[15px] text-muted-foreground">
+              Informe o valor e escolha um cartão configurado para visualizar as
+              próximas faturas.
+            </p>
+          )}
+        </GroupedSection>
+
+        {settled && cycle && numericAmount.gt(0) && (
+          <InstallmentComparison
+            installments={projections}
+            singleDue={
+              simulatePurchaseInvoices({
+                total: numericAmount,
+                installments: 1,
+                purchaseDate,
+                cycle,
+              })[0]!.due
+            }
+          />
+        )}
       </div>
     </main>
   );
 }
 
-function Metric({
-  icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  tone?: 'danger';
-}) {
+function MoneyValue({ value }: { value: Decimal }) {
   return (
-    <div className="rounded-2xl border bg-card p-4">
-      <div className="flex items-center gap-2 text-[11px] uppercase tracking-wide text-muted-foreground">
-        {icon}
-        {label}
-      </div>
-      <p
-        data-private-value
-        className={`mt-3 text-lg font-semibold tabular-nums ${tone === 'danger' ? 'text-red-500' : ''}`}
-      >
-        {value}
-      </p>
-    </div>
+    <Private className="text-[15px] text-muted-foreground tabular-nums">
+      {money(value)}
+    </Private>
   );
 }
 
@@ -425,7 +543,7 @@ function InstallmentComparison({
             rateLimit:
               vault.rate_limit === null ? null : Number(vault.rate_limit),
             alreadyInVault: principalOf(vault),
-            iofRegressive: !vault.iof_rule.toLowerCase().includes('isento'),
+            iofRegressive: !vault.iof_exempt,
             taxExempt: vault.tax_rule === 'Isento',
           },
         })
@@ -456,119 +574,149 @@ function InstallmentComparison({
     : [];
 
   return (
-    <section className="rounded-3xl border bg-card p-5 shadow-sm md:p-6">
-      <div className="flex items-center gap-3">
-        <span className="grid size-10 place-items-center rounded-2xl bg-muted">
-          <Scale className="size-5" />
-        </span>
-        <div>
-          <h2 className="font-semibold">Parcelar ou pagar à vista?</h2>
-          <p className="text-xs text-muted-foreground">
-            Deixando o dinheiro no cofrinho até cada parcela vencer
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <label htmlFor="simulation-vault" className="grid gap-2 text-sm">
-          Cofrinho
-          <Select
-            value={vault?.id ?? ''}
-            onValueChange={(value) => value && setVaultId(value)}
-          >
-            <SelectTrigger id="simulation-vault" className="w-full">
-              <SelectValue placeholder={loading ? 'Carregando…' : 'Nenhum'} />
-            </SelectTrigger>
-            <SelectContent className="w-auto min-w-(--anchor-width)">
-              {banks.map((bank) => (
-                <SelectItem key={bank.id} value={bank.id}>
-                  {bank.name} · {Number(bank.cdi_percentage)}% do CDI
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-        <label htmlFor="simulation-discount" className="grid gap-2 text-sm">
-          Desconto à vista no Pix (%)
-          <Input
-            id="simulation-discount"
-            inputMode="decimal"
-            value={discount}
-            onChange={(event) =>
-              setDiscount(
-                event.target.value.replace(/[^\d,.]/g, '').slice(0, 5),
-              )
-            }
-            placeholder="0"
-          />
-        </label>
-      </div>
+    <>
+      <GroupedSection
+        title="Parcelar ou pagar à vista?"
+        footer="Deixando o dinheiro no cofrinho até cada parcela vencer."
+      >
+        <GroupedRow
+          icon={<RowIcon icon={PiggyBankIcon} />}
+          title={<label htmlFor="simulation-vault">Cofrinho</label>}
+          trailing={
+            <Select
+              value={vault?.id ?? ''}
+              onValueChange={(value) => value && setVaultId(value)}
+            >
+              <SelectTrigger
+                id="simulation-vault"
+                className="max-w-[55vw] min-w-0 overflow-hidden sm:max-w-72"
+              >
+                <SelectValue placeholder={loading ? 'Carregando…' : 'Nenhum'}>
+                  {vault
+                    ? `${vault.name} · ${Number(vault.cdi_percentage)}% do CDI`
+                    : undefined}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent
+                align="end"
+                className="w-auto min-w-(--anchor-width)"
+              >
+                {banks.map((bank) => (
+                  <SelectItem key={bank.id} value={bank.id}>
+                    {bank.name} · {Number(bank.cdi_percentage)}% do CDI
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
+        <GroupedRow
+          icon={<RowIcon icon={TicketPercent} />}
+          title={
+            <label htmlFor="simulation-discount">Desconto à vista no Pix</label>
+          }
+          trailing={
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Input
+                id="simulation-discount"
+                inputMode="decimal"
+                autoComplete="off"
+                value={discount}
+                onChange={(event) =>
+                  setDiscount(
+                    event.target.value.replace(/[^\d,.]/g, '').slice(0, 5),
+                  )
+                }
+                placeholder="0"
+                className="w-20 text-right tabular-nums"
+              />
+              <span className="text-[15px] text-muted-foreground">%</span>
+            </div>
+          }
+        />
+      </GroupedSection>
 
       {!result ? (
-        <p className="mt-5 rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {loading
-            ? 'Carregando o cofrinho e o CDI…'
-            : 'É preciso ter um cofrinho cadastrado e o CDI disponível para comparar.'}
-        </p>
+        <GroupedSection>
+          <p className="px-4 py-6 text-center text-[15px] text-muted-foreground">
+            {loading
+              ? 'Carregando o cofrinho e o CDI…'
+              : 'É preciso ter um cofrinho cadastrado e o CDI disponível para comparar.'}
+          </p>
+        </GroupedSection>
       ) : (
-        <>
-          <ul className="mt-5 space-y-2">
+        <GroupedSection
+          title="Custo real de cada opção"
+          footer={
+            <>
+              <span className="block">
+                Custo real é o que sai do bolso menos o que o dinheiro rende
+                enquanto espera. Estimativa com o CDI de hoje, a taxa do{' '}
+                {vault!.name} e o imposto de renda; se o CDI mudar, o rendimento
+                muda junto.
+              </span>
+              {result.iofBites && (
+                <span className="mt-2 block">
+                  A primeira parcela vence antes de 30 dias: nesse período o{' '}
+                  {vault!.name} cobra IOF sobre o rendimento, e quase nada sobra
+                  dela.
+                </span>
+              )}
+            </>
+          }
+        >
+          <div>
             {rows.map(({ option, detail }) => {
               const best = option === result.best;
               return (
-                <li
+                <GroupedRow
                   key={option}
-                  className={`flex items-center gap-3 rounded-2xl border p-4 ${
-                    best
-                      ? 'border-emerald-500/40 bg-emerald-500/5'
-                      : 'bg-background/40'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  className={cn(best && 'bg-emerald-500/8')}
+                  icon={
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'grid size-6 shrink-0 place-items-center rounded-full',
+                        best
+                          ? 'bg-emerald-500 text-white'
+                          : 'ring-1 ring-border',
+                      )}
+                    >
+                      {best && <Check className="size-4" strokeWidth={3} />}
+                    </span>
+                  }
+                  title={
+                    <span className="flex flex-wrap items-center gap-x-2 font-medium">
                       {OPTION_LABEL[option]}
                       {best && (
-                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        <span className="text-[13px] font-semibold text-emerald-600 dark:text-emerald-400">
                           Melhor
                         </span>
                       )}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      <Private>{detail}</Private>
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-[11px] text-muted-foreground">
-                      Custo real
-                    </p>
-                    <strong className="tabular-nums">
-                      <Private>{money(result.costs[option])}</Private>
-                    </strong>
-                  </div>
-                </li>
+                    </span>
+                  }
+                  subtitle={<Private>{detail}</Private>}
+                  trailing={
+                    <Private
+                      className={cn(
+                        'shrink-0 text-[15px] font-semibold tabular-nums',
+                        best && 'text-emerald-600 dark:text-emerald-400',
+                      )}
+                    >
+                      {money(result.costs[option])}
+                    </Private>
+                  }
+                />
               );
             })}
-          </ul>
-          <p className="mt-4 text-sm">
+          </div>
+          <p className="px-4 py-3 text-[15px] shadow-[inset_0_1px_0_var(--border)]">
             <strong>{OPTION_LABEL[result.best]}</strong> sai{' '}
             <Private>{money(result.advantage)}</Private> mais barato que a
             segunda melhor opção.
           </p>
-          {result.iofBites && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              A primeira parcela vence antes de 30 dias: nesse período o{' '}
-              {vault!.name} cobra IOF sobre o rendimento, e quase nada sobra
-              dela.
-            </p>
-          )}
-          <p className="mt-3 text-xs text-muted-foreground">
-            Custo real é o que sai do bolso menos o que o dinheiro rende
-            enquanto espera. Estimativa com o CDI de hoje, a taxa do{' '}
-            {vault!.name} e o imposto de renda; se o CDI mudar, o rendimento
-            muda junto.
-          </p>
-        </>
+        </GroupedSection>
       )}
-    </section>
+    </>
   );
 }

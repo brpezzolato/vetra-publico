@@ -1,5 +1,6 @@
 'use client';
 
+import { dateFormat } from '@/lib/intl-cache';
 import { useRef, useState } from 'react';
 import { ptBR } from 'date-fns/locale';
 import { CalendarDays } from 'lucide-react';
@@ -81,7 +82,7 @@ export function DateInput({
       }
       onSelect={(date) => {
         if (!date) return;
-        const iso = new Intl.DateTimeFormat('en-CA', {
+        const iso = dateFormat('en-CA', {
           timeZone: 'America/Sao_Paulo',
           year: 'numeric',
           month: '2-digit',

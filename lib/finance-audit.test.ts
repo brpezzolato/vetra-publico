@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
-import { bankPolicy, type PiggyBank, type TransactionRow } from './domain';
+import type { PiggyBank, TransactionRow } from './domain';
+import { bankPolicy } from './testing/bank-policies';
 import { calculate, parseDate, iofExemptionAt, settleBalance } from './finance';
 import {
   buildPortfolioSeries,
@@ -38,6 +39,7 @@ export const vault = (
     cdi_percentage: policy.cdi,
     tax_rule: policy.taxRule,
     iof_rule: policy.iofRule,
+    iof_exempt: policy.iofExempt,
     rate_limit: policy.limit,
     excess_rate: policy.excess,
     policy_version: policy.version,

@@ -16,6 +16,7 @@ import type {
   SnapshotRow,
   TransactionRow,
 } from '@/lib/domain';
+import { shownOn } from '@/lib/vault-visibility';
 
 type BankWithRelations = PiggyBankRow & {
   transactions: TransactionRow[];
@@ -63,7 +64,12 @@ export function HomeDashboard() {
       result = await request();
     }
     if (result.error) throw result.error;
-    setBanks(((result.data ?? []) as BankWithRelations[]).map(normalizedBank));
+    // Só os ligados para o Início (Configurações → Cofrinhos).
+    setBanks(
+      ((result.data ?? []) as BankWithRelations[])
+        .map(normalizedBank)
+        .filter((bank) => shownOn(bank, 'home')),
+    );
   }, [client]);
 
   const loadRates = useCallback(async () => {
@@ -98,11 +104,15 @@ export function HomeDashboard() {
         const cached = JSON.parse(
           localStorage.getItem('vetra:rates-cache') ?? '[]',
         );
-        if (Array.isArray(cached)) setRates(cached);
+        if (Array.isArray(cached)) setRates(mergePublishedRates(cached, []));
       } catch {}
       void refresh();
+      // Lembretes que venceram (fatura, assinatura, parcela) viram aviso.
+      void client.rpc('create_due_reminders').then(({ error: failure }) => {
+        if (!failure) window.dispatchEvent(new Event('vetra:notifications'));
+      });
     });
-  }, [refresh]);
+  }, [refresh, client]);
   useResumeRefresh(refresh);
   // A home se atualiza sozinha quando chega lançamento novo (lib/use-
   // entries-pulse.ts).

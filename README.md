@@ -1,30 +1,48 @@
-# vetra-mocado
+# Vetra
 
-Protótipo navegável do **Vetra**, um app de finanças pessoais que junta
-contas, cartões, faturas, benefícios e cofrinhos numa visão só.
+Bancos, gastos, faturas, assinaturas e cofrinhos num lugar só, com tudo lançado
+à mão. Cada pessoa cria a sua conta; nada se conecta ao banco.
 
-Esta versão é só para demonstração: **todos os números são fictícios**. Não há
-banco de dados, conexão com bancos nem IA. A tela de login aceita qualquer
-e-mail e senha, e nada do que se faz no site é salvo ou enviado.
+Next.js 16, React 19, Tailwind 4, shadcn (Base UI) e Supabase.
 
-## Rodando
+## Rodar
 
-```bash
+```
 npm install
 npm run dev
 ```
 
-Abra http://localhost:3000. Não precisa de `.env`.
+Copie `.env.example` para `.env.local` e preencha. Para ver o app com dados
+inventados, sem banco nenhum, rode com `NEXT_PUBLIC_VETRA_DEMO=1` (só funciona
+fora de produção).
 
-## O que dá para ver
+Conferir: `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build`.
 
-- **Início**: quanto ainda dá para gastar no mês e hoje, saldos dos bancos,
-  últimos gastos, resumo da semana e cofrinhos.
-- **Gastos, Resumo e Gráficos**: extrato, calendário do mês e para onde o
-  dinheiro vai.
-- **Faturas, Assinaturas e Benefícios**: cartões, cobranças recorrentes e o
-  cartão Flash.
-- **Cofrinhos**: rendimento diário e previsão.
-- **Vetra AI**: o porquinho responde perguntas sobre os gastos fictícios.
+## Publicar
 
-Feito com Next.js, React, Tailwind e shadcn/ui.
+1. **Supabase:** crie um projeto só para este app e rode
+   `supabase/migrations/0001_vetra.sql` inteiro no SQL Editor.
+2. **Authentication → URL Configuration:** Site URL = o endereço público;
+   em Redirect URLs, `https://SEU-ENDERECO/auth` e
+   `https://SEU-ENDERECO/auth/nova-senha`.
+3. **Authentication → Emails → Reset password:** o e-mail precisa mostrar o
+   código, além do link, porque no app instalado no iPhone o link abre o Safari:
+
+   ```html
+   <h2>Recuperar a senha do Vetra</h2>
+   <p>Seu código: <strong>{{ .Token }}</strong></p>
+   <p>Ou <a href="{{ .ConfirmationURL }}">abra este link</a> no mesmo navegador.</p>
+   ```
+
+4. **Authentication → SMTP:** ligue um serviço de e-mail próprio. O embutido do
+   Supabase é só para teste e limita muito os envios.
+5. **Authentication → Passwords:** mínimo de 8 caracteres.
+6. **Vercel:** cadastre as variáveis de `.env.example` e publique a `main`.
+
+## Onde fica cada coisa
+
+- `lib/banks.ts`: a lista dos 20 bancos; logos em `public/bancos`.
+- `lib/account-balance.ts`: saldo = saldo informado + o que entrou e saiu depois.
+- `lib/card-invoices.ts`: em que fatura cada compra cai.
+- `lib/finance.ts`: rendimento estimado dos cofrinhos pelo CDI.
+- `supabase/migrations`: tabelas, regras de acesso (RLS) e lembretes.

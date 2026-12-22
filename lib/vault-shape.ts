@@ -15,7 +15,7 @@ export type BankWithRelations = PiggyBankRow & {
 };
 
 /** O formato que o motor (`calculate`) espera, com cada histórico em ordem
- * cronológica. Fora do hook para o servidor — o Vetra AI — poder usar sem
+ * cronológica. Fora do hook para o servidor poder usar sem
  * importar um módulo de cliente. */
 export function normalizedBank(bank: BankWithRelations): PiggyBank {
   const { balance_snapshots, bank_earning_credits, ...row } = bank;

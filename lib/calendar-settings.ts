@@ -1,4 +1,4 @@
-// Aparência e itens do calendário do Resumo, escolhidos pelo Bruno: ícone
+// Aparência e itens do calendário do Resumo, escolhidos pela pessoa: ícone
 // (qualquer um do lucide-react, pelo nome) e cor de cada tipo, quais aparecem,
 // dias do salário e do adiantamento e lembretes próprios. Guardado em
 // `user_preferences` (chave `calendar`, até 2 KB): só o que difere do padrão.
@@ -109,7 +109,6 @@ export const BUILTIN_ITEMS = [
   'invoice',
   'payment',
   'subscription',
-  'benefit',
   'salary',
   'advance',
   'holiday',
@@ -143,7 +142,6 @@ export const BUILTIN_DEFAULTS: Record<BuiltinItem, CalendarItemStyle> = {
     color: 'sky',
     hidden: false,
   },
-  benefit: { label: 'Flash', icon: 'wallet', color: 'emerald', hidden: false },
   salary: { label: 'Salário', icon: 'banknote', color: 'teal', hidden: false },
   advance: {
     label: 'Adiantamento',

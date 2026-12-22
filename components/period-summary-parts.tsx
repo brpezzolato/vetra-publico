@@ -1,4 +1,6 @@
 'use client';
+
+import { dateFormat } from '@/lib/intl-cache';
 // Blocos do /resumo (period-summary-view.tsx): manchete, quanto dá para
 // gastar hoje e divisões.
 
@@ -12,8 +14,6 @@ import {
   type AllowanceDay,
 } from '@/lib/daily-allowance';
 import { cn } from '@/lib/utils';
-import { cardBankName, suggestedCardBank } from '@/lib/payment-cards';
-import { type UnidentifiedSpend } from '@/lib/unidentified-spend';
 import { money } from '@/lib/money';
 
 /** "Minha Reserva +R$ 0,46": dica do resumo do dia. O <Private> do Headline mascara. */
@@ -21,7 +21,7 @@ export const vaultLabel = (item: { name: string; net: Decimal }) =>
   `${item.name} +${money(item.net)}`;
 
 export const dayLabel = (day: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     timeZone: 'UTC',
     weekday: 'long',
     day: '2-digit',
@@ -116,13 +116,11 @@ export function DayAllowance({
   today,
   allowances,
   spentByDay,
-  pending,
 }: {
   day: string;
   today: string;
   allowances: AllowanceDay[];
   spentByDay: Record<string, Decimal>;
-  pending: UnidentifiedSpend[];
 }) {
   const stored = allowances.find((item) => item.day === day);
   if (!stored) {
@@ -204,24 +202,11 @@ export function DayAllowance({
           </>
         )}
       </p>
-      {pending.length > 0 && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          * Inclui{' '}
-          {pending.map((item, index) => (
-            <span key={item.account}>
-              {index > 0 && ' e '}
-              <Private>{money(item.amount)}</Private> no{' '}
-              {cardBankName(suggestedCardBank(item.account))}
-            </span>
-          ))}{' '}
-          que o limite já mostra, mas a compra ainda não chegou.
-        </p>
-      )}
       {provisional && (
         <p className="mt-3 rounded-xl bg-muted/60 p-3 text-xs leading-relaxed text-muted-foreground">
-          Provisório até {settles.slice(8, 10)}/{settles.slice(5, 7)}: compras
-          no cartão levam até 3 dias úteis para chegar, e o gasto, o valor e a
-          sequência deste dia ainda podem mudar.
+          Provisório até {settles.slice(8, 10)}/{settles.slice(5, 7)}: se você
+          lançar uma compra atrasada deste dia, o gasto, o valor e a sequência
+          ainda mudam.
         </p>
       )}
     </section>

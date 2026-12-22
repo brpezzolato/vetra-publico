@@ -1,5 +1,6 @@
 'use client';
 
+import { dateFormat } from '@/lib/intl-cache';
 import { useMemo, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
 import {
@@ -38,10 +39,6 @@ import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { type PaymentCard } from '@/lib/payment-cards';
-import {
-  pendingEntries,
-  type UnidentifiedSpend,
-} from '@/lib/unidentified-spend';
 import { calculatePortfolio } from '@/lib/portfolio';
 import { useVaultData } from '@/lib/use-vault-data';
 import { daySummary, monthLabel, monthSummary } from '@/lib/period-summary';
@@ -56,18 +53,20 @@ import {
   Empty,
   Breakdown,
 } from '@/components/period-summary-parts';
+import { shownOn } from '@/lib/vault-visibility';
+import { useSettled } from '@/lib/screen-transition';
 
 // Semana começa no domingo.
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 const monthName = (month: string) =>
-  new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'long' }).format(
+  dateFormat('pt-BR', { timeZone: 'UTC', month: 'long' }).format(
     new Date(`${month}-15T12:00:00Z`),
   );
 
 /** "Quarta-feira, 7 de outubro"; ano só fora do ano atual. */
 const dayTitle = (day: string, today: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     timeZone: 'UTC',
     weekday: 'long',
     day: 'numeric',
@@ -78,7 +77,7 @@ const dayTitle = (day: string, today: string) =>
 const shortDay = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
 
 /** O que entra (mostra "+" no valor). */
-const INCOMING = new Set<CalendarEventKind>(['benefit', 'salary', 'advance']);
+const INCOMING = new Set<CalendarEventKind>(['salary', 'advance']);
 /** Tipos que nunca têm valor (não mostram "Previsto"). */
 const NO_AMOUNT = new Set<CalendarEventKind>(['holiday', 'custom']);
 
@@ -92,13 +91,12 @@ const dayToOpen = (month: string, today: string) =>
 
 /* Resumo e Calendário numa tela. Em cima, cartão com o gasto do dia ou do
    mês (setas e arrasto). Embaixo, o calendário com pontos de fatura,
-   pagamento, assinatura e Flash; tocar num dia abre o detalhe. Listas do mês
+   pagamento e assinatura; tocar num dia abre o detalhe. Listas do mês
    em chips. */
 export function PeriodSummaryView({
   entries: initialEntries,
   cards,
   allowances = [],
-  unidentified = [],
   invoices,
   subscriptions = [],
 }: {
@@ -106,8 +104,6 @@ export function PeriodSummaryView({
   cards: PaymentCard[];
   /** Os valores do dia (`daily_allowances`). */
   allowances?: AllowanceDay[];
-  /** Gasto no cartão ainda sem compra (lib/unidentified-spend.ts). */
-  unidentified?: UnidentifiedSpend[];
   /** O que as faturas precisam, do mesmo carregamento da tela de Faturas. */
   invoices?: CardInvoiceInputs;
   subscriptions?: RecurringExpense[];
@@ -148,26 +144,18 @@ export function PeriodSummaryView({
     };
   };
 
-  // Inclui "Compra a chegar" (lib/unidentified-spend.ts) na lista e nos totais.
-  const counted = useMemo(
-    () => [
-      ...entries,
-      ...pendingEntries(unidentified.filter((item) => !item.excluded)),
-    ],
-    [entries, unidentified],
-  );
-  const dayView = useMemo(() => daySummary(counted, day), [counted, day]);
+  const dayView = useMemo(() => daySummary(entries, day), [entries, day]);
   // O gasto de cada dia como o valor do dia o mede (lib/daily-allowance.ts).
-  const spentByDay = useMemo(() => spentByDayOf(counted), [counted]);
+  const spentByDay = useMemo(() => spentByDayOf(entries), [entries]);
   const monthView = useMemo(
-    () => monthSummary(counted, month),
-    [counted, month],
+    () => monthSummary(entries, month),
+    [entries, month],
   );
   const calendarOf = (target: string) =>
     monthCalendar({
       month: target,
       today: todayIso,
-      entries: counted,
+      entries: entries,
       cards: invoices?.cards ?? [],
       cycles: invoices?.cycles ?? [],
       payments: invoices?.payments ?? [],
@@ -182,7 +170,7 @@ export function PeriodSummaryView({
       monthCalendar({
         month,
         today: todayIso,
-        entries: counted,
+        entries: entries,
         cards: invoices?.cards ?? [],
         cycles: invoices?.cycles ?? [],
         payments: invoices?.payments ?? [],
@@ -192,7 +180,7 @@ export function PeriodSummaryView({
         limits: invoices?.limits ?? [],
         ...calendarOptions,
       }),
-    [month, todayIso, counted, invoices, subscriptions, calendarOptions],
+    [month, todayIso, entries, invoices, subscriptions, calendarOptions],
   );
   const calendarDay = calendar.days.find((item) => item.day === day);
   const upcoming = calendar.days.filter(
@@ -204,9 +192,17 @@ export function PeriodSummaryView({
 
   // Rendimento líquido dos cofrinhos por dia corrido (domingo mostra o IOF
   // que caiu nele).
-  const { banks, rates, loading: vaultsLoading } = useVaultData();
+  const vaultData = useVaultData();
+  const { rates, loading: vaultsLoading } = vaultData;
+  // Só os ligados para Resumo e retrospectiva (Configurações → Cofrinhos).
+  const banks = useMemo(
+    () => vaultData.banks.filter((bank) => shownOn(bank, 'summary')),
+    [vaultData.banks],
+  );
+  // Chegando pela barra de abas, o motor espera a tela terminar de entrar.
+  const settled = useSettled();
   const vaultYield = useMemo(() => {
-    if (!banks.length || !rates.length) return null;
+    if (!settled || !banks.length || !rates.length) return null;
     const portfolio = calculatePortfolio(banks, rates);
     const perVault = portfolio.results.map(({ bank, result }) => ({
       name: bank.name,
@@ -220,7 +216,7 @@ export function PeriodSummaryView({
       perVault,
       estimated: perVault.some((item) => item.estimated),
     };
-  }, [banks, rates, day]);
+  }, [settled, banks, rates, day]);
 
   const openDay = (next: string) => {
     setDay(next);
@@ -380,14 +376,14 @@ export function PeriodSummaryView({
                       label: 'Cofrinhos renderam',
                       value: vaultYield
                         ? `+${money(vaultYield.total)}`
-                        : vaultsLoading
+                        : vaultsLoading || !settled
                           ? '…'
                           : '—',
                       tone: vaultYield ? 'positive' : 'default',
                       hint: vaultYield
                         ? vaultYield.perVault.map(vaultLabel).join(' · ') +
                           (vaultYield.estimated ? ' · estimativa' : '')
-                        : vaultsLoading
+                        : vaultsLoading || !settled
                           ? 'Calculando…'
                           : 'Sem cofrinhos ou sem CDI',
                     },
@@ -627,7 +623,7 @@ export function PeriodSummaryView({
                       return (
                         <li
                           key={`${event.kind}-${event.title}-${index}`}
-                          className="flex items-start gap-3"
+                          className="flex items-center gap-3"
                         >
                           <span
                             className={cn(
@@ -683,7 +679,6 @@ export function PeriodSummaryView({
                 today={todayIso}
                 allowances={allowances}
                 spentByDay={spentByDay}
-                pending={unidentified.filter((item) => item.day === day)}
               />
             )}
 
@@ -727,7 +722,7 @@ export function PeriodSummaryView({
               ) : (
                 <Empty
                   title="Nenhum lançamento neste dia"
-                  hint="O que você gastar aparece aqui assim que entrar pelo atalho do iPhone, pelo banco ou pela tela de lançar."
+                  hint="O que você lançar aparece aqui."
                 />
               ))}
 

@@ -1,4 +1,6 @@
 'use client';
+
+import { dateFormat } from '@/lib/intl-cache';
 // Extrato dos cofrinhos: rendimentos, movimentações e prazo do IOF.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -11,8 +13,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import type { PiggyBank, TransactionRow } from '@/lib/domain';
-import { type StatementEarning } from '@/lib/earning-statement';
-import { iofExemptionAt } from '@/lib/finance';
+import { iofExemptionAt, type EarningEntry } from '@/lib/finance';
 import {
   Dialog,
   DialogContent,
@@ -21,6 +22,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { Private } from '@/components/private-value';
 import { money } from '@/lib/money';
 
@@ -32,7 +34,7 @@ export type StatementEntry =
       id: string;
       bank: PiggyBank;
       date: string;
-    } & StatementEarning)
+    } & Omit<EarningEntry, 'date'>)
   | {
       type: 'movement';
       id: string;
@@ -45,6 +47,7 @@ export function EarningMovement({
 }: {
   entry: Extract<StatementEntry, { type: 'earning' }>;
 }) {
+  const fromBalance = Boolean(entry.calibrated || entry.reconciled);
   return (
     <StatementItem
       title="Rendimentos"
@@ -53,18 +56,16 @@ export function EarningMovement({
       amount={entry.netAmount}
       date={entry.date}
       status={
-        entry.distributed
-          ? 'Saldo do banco, dividido por dia'
-          : 'Saldo do banco'
+        fromBalance ? 'Pelo saldo que você informou' : 'Estimado pelo CDI'
       }
     >
       <dl className="divide-y divide-border/60">
         <StatementDetail
           label="Origem"
           value={
-            entry.distributed
-              ? 'Parte do rendimento entre dois saldos do banco, dividida pelos dias úteis'
-              : 'Saldo do dia menos o do dia anterior'
+            fromBalance
+              ? 'Diferença para o saldo que você informou neste dia'
+              : 'CDI do dia pelo percentual do cofrinho'
           }
         />
         <StatementDetail
@@ -97,11 +98,8 @@ export function EarningMovement({
         />
       </dl>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Diferença entre o saldo que o banco informou neste dia e o saldo
-        anterior, descontando o que entrou e saiu no intervalo. Se entre os dois
-        houve fim de semana ou um dia sem sincronizar, o rendimento do intervalo
-        inteiro aparece aqui. IR e IOF são a variação dos impostos que o banco
-        reteria num resgate.
+        IR e IOF são a variação do imposto que seria cobrado num resgate. Se o
+        banco mostrar outro valor, use Atualizar saldo.
       </p>
     </StatementItem>
   );
@@ -110,9 +108,11 @@ export function EarningMovement({
 export function Movement({
   bank,
   transaction,
+  onDelete,
 }: {
   bank: PiggyBank;
   transaction: TransactionRow;
+  onDelete: (id: string) => void | Promise<unknown>;
 }) {
   const meta =
     transaction.kind === 'deposit'
@@ -143,6 +143,12 @@ export function Movement({
           value={transaction.kind === 'deposit' ? 'Aporte' : meta.label}
         />
         <StatementDetail label="Valor registrado" value={money(amount.abs())} />
+        {transaction.account && (
+          <StatementDetail
+            label={transaction.kind === 'withdrawal' ? 'Foi para' : 'Saiu de'}
+            value={transaction.account}
+          />
+        )}
         <StatementDetail
           label="Registrado em"
           value={statementDate(transaction.created_at, true, true)}
@@ -165,9 +171,21 @@ export function Movement({
           </p>
         </section>
       )}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Movimentação lida do banco. Não movimenta dinheiro na sua conta.
-      </p>
+      <Button
+        type="button"
+        variant="glass-destructive"
+        className="justify-self-start"
+        onClick={() => {
+          if (
+            window.confirm(
+              'Apagar esta movimentação? O rendimento é recalculado sem ela.',
+            )
+          )
+            void onDelete(transaction.id);
+        }}
+      >
+        Apagar movimentação
+      </Button>
     </StatementItem>
   );
 }
@@ -176,7 +194,7 @@ export function statementDate(value: string, withTime = false, full = false) {
   const date = new Date(
     value.length === 10 ? `${value}T12:00:00-03:00` : value,
   );
-  const day = new Intl.DateTimeFormat('pt-BR', {
+  const day = dateFormat('pt-BR', {
     timeZone: SAO_PAULO_TIME_ZONE,
     day: 'numeric',
     month: 'short',
@@ -186,7 +204,7 @@ export function statementDate(value: string, withTime = false, full = false) {
     .replaceAll(' de ', ' ')
     .replace('.', '');
   if (!withTime) return day;
-  const time = new Intl.DateTimeFormat('pt-BR', {
+  const time = dateFormat('pt-BR', {
     timeZone: SAO_PAULO_TIME_ZONE,
     hour: '2-digit',
     minute: '2-digit',
@@ -357,7 +375,7 @@ export function IofCountdown({
       window.clearInterval(timer);
     };
   }, []);
-  const exempt = bank.iof_rule.toLowerCase().includes('isento');
+  const exempt = bank.iof_exempt;
   const deadline = iofExemptionAt(occurredAt).getTime();
   const remaining = now ? Math.max(0, deadline - now) : 0;
   const days = Math.floor(remaining / 86400000);

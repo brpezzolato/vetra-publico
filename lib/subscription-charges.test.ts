@@ -50,7 +50,6 @@ describe('matchSubscription', () => {
     expect(match.newLinks).toEqual([charge.id]);
     expect(subscriptionPatch(amazon, match)).toEqual({
       account: 'Nubank Mastercard Gold',
-      bank_label: 'Amazon Prime',
     });
   });
 
@@ -63,7 +62,6 @@ describe('matchSubscription', () => {
     });
     const charge = entry({
       description: 'Hbo Max',
-      bank_description: 'MP *HBOMAXASSINOsascoBRA',
       amount: 20.93,
       occurred_at: '2026-11-09T20:26:00Z',
     });

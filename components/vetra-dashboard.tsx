@@ -15,7 +15,16 @@ import Link from '@/components/navigation-link';
 import { FinanceOverview } from '@/components/finance-overview';
 import { VaultCards } from '@/components/vault-cards';
 import Decimal from 'decimal.js';
-import { ChevronRight, Landmark, Trash2 } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronRight,
+  Landmark,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import type {
   DailyRate,
@@ -25,20 +34,17 @@ import type {
   TransactionRow,
   BankEarningCredit,
 } from '@/lib/domain';
-import { snapshotEarnings } from '@/lib/snapshot-earnings';
 import {
   closedSummaries,
   monthlyYields,
   type VaultEarnings,
 } from '@/lib/vault-history';
-import { bankPolicy } from '@/lib/domain';
+import { bankColor, productRules } from '@/lib/domain';
 import { calculate } from '@/lib/finance';
 import {
   buildPortfolioSeries as portfolioSeries,
   calculatePortfolio,
   calculateRealized,
-  portfolioEarnings,
-  staleBankDate,
 } from '@/lib/portfolio';
 import { mergePublishedRates } from '@/lib/cdi';
 import { VaultDetailsDialog } from '@/components/dashboard-tools';
@@ -63,6 +69,15 @@ import {
   type StatementEntry,
 } from '@/components/vault-statement';
 import { DateInput } from '@/components/date-input';
+import {
+  VaultBalanceDialog,
+  VaultFormDialog,
+  VaultMoveDialog,
+} from '@/components/vault-dialogs';
+import { isAccount, type PaymentCard } from '@/lib/payment-cards';
+import { refreshWidgetsOnce } from '@/lib/manual-refresh';
+import { shownOn } from '@/lib/vault-visibility';
+import { useSettled } from '@/lib/screen-transition';
 
 const today = () => saoDate(new Date());
 const calendarDate = (value: string) =>
@@ -76,7 +91,13 @@ export default function VetraDashboard({
   bankId?: string;
 }) {
   const supabase = useMemo(() => createClient(), []);
-  const [banks, setBanks] = useState<PiggyBank[]>([]);
+  const [loadedBanks, setBanks] = useState<PiggyBank[]>([]);
+  // Lista e totais: só os ligados para Cofrinhos (Configurações → Cofrinhos).
+  // O link direto de um oculto continua abrindo.
+  const banks = useMemo(
+    () => loadedBanks.filter((bank) => shownOn(bank, 'vaults')),
+    [loadedBanks],
+  );
   // Encerrados não aparecem nos cards, mas o rendimento conta no overview.
   const [archivedBanks, setArchivedBanks] = useState<PiggyBank[]>([]);
   const [rates, setRates] = useState<DailyRate[]>([]);
@@ -93,8 +114,10 @@ export default function VetraDashboard({
         const cachedRates = JSON.parse(
           localStorage.getItem('vetra:rates-cache') ?? '[]',
         ) as DailyRate[];
+        // Pela mesma porta da série do servidor: igual a ela, é o mesmo
+        // array, e o motor não calcula tudo duas vezes ao abrir.
         if (Array.isArray(cachedRates) && cachedRates.length)
-          setRates(cachedRates);
+          setRates(mergePublishedRates(cachedRates, []));
       } catch {
         // Cache local corrompido é ignorado.
       }
@@ -104,8 +127,11 @@ export default function VetraDashboard({
     };
   }, []);
 
-  // Somente leitura: cofrinhos, saldo e movimentos vêm do banco pela Pluggy
-  // (lib/pluggy/piggy-sync.ts).
+  // Contas de onde sai e para onde volta o dinheiro dos cofrinhos.
+  const [accounts, setAccounts] = useState<PaymentCard[]>([]);
+  const [dialog, setDialog] = useState<
+    'new' | 'edit' | 'deposit' | 'withdrawal' | 'balance' | null
+  >(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [statementFilter, setStatementFilter] = useState<
@@ -121,6 +147,13 @@ export default function VetraDashboard({
     async (silent = false) => {
       if (!silent) setLoading(true);
       setError('');
+      void supabase
+        .from('payment_cards')
+        .select('*')
+        .order('created_at')
+        .then(({ data }) => {
+          if (data) setAccounts((data as PaymentCard[]).filter(isAccount));
+        });
       const requestData = () =>
         supabase
           .from('piggy_banks')
@@ -197,7 +230,10 @@ export default function VetraDashboard({
       .catch(() => {
         try {
           setRates(
-            JSON.parse(localStorage.getItem('vetra:rates-cache') ?? '[]'),
+            mergePublishedRates(
+              JSON.parse(localStorage.getItem('vetra:rates-cache') ?? '[]'),
+              [],
+            ),
           );
         } catch {
           setRates([]);
@@ -221,10 +257,13 @@ export default function VetraDashboard({
   const isGeneral = activeId === 'all';
   const active = isGeneral
     ? banks[0]
-    : banks.find((bank) => bank.id === activeId);
+    : loadedBanks.find((bank) => bank.id === activeId);
+  // Chegando pela barra de abas, o motor espera a tela terminar de entrar.
+  const settled = useSettled();
   const scopedBanks = useMemo(
-    () => (overview ? [] : isGeneral ? banks : active ? [active] : []),
-    [overview, isGeneral, banks, active],
+    () =>
+      overview || !settled ? [] : isGeneral ? banks : active ? [active] : [],
+    [overview, settled, isGeneral, banks, active],
   );
   const viewName = isGeneral ? 'Dinheiro geral' : (active?.name ?? 'Cofrinho');
   const viewInstitution = isGeneral
@@ -234,14 +273,12 @@ export default function VetraDashboard({
     () => calculatePortfolio(scopedBanks, rates),
     [scopedBanks, rates],
   );
-  // Só o saldo do banco; sem o de hoje, o painel avisa em vez de estimar.
-  const staleDate = staleBankDate(scopedBanks);
   const series = useMemo(
     () => portfolioSeries(scopedBanks, rates),
     [scopedBanks, rates],
   );
   const accent =
-    isGeneral || !active ? 'var(--foreground)' : bankPolicy(active.bank).color;
+    isGeneral || !active ? 'var(--foreground)' : bankColor(active.bank);
   const calculationWarnings = useMemo(() => {
     const warnings = scopedBanks.flatMap((bank) => {
       const result = calculateRealized(bank, rates);
@@ -263,25 +300,24 @@ export default function VetraDashboard({
           );
       return items;
     });
-    // O teto promocional do MP é compartilhado; só avisa quando a soma passa
-    // do menor teto.
-    const mercadoPago = banks.filter((bank) => bank.bank === 'Mercado Pago');
-    const sharedLimit = mercadoPago
-      .filter((bank) => bank.rate_limit !== null)
-      .map((bank) => new Decimal(bank.rate_limit!))
-      .sort((a, b) => a.comparedTo(b))[0];
-    const mercadoPagoTotal = mercadoPago.reduce(
-      (sum, bank) => sum.plus(calculateRealized(bank, rates).grossBalance),
-      new Decimal(0),
-    );
-    if (
-      mercadoPago.length > 1 &&
-      sharedLimit &&
-      mercadoPagoTotal.gt(sharedLimit)
-    )
-      warnings.push(
-        'Mercado Pago: confira o limite promocional compartilhado entre seus cofrinhos. A distribuição desse limite ainda precisa ser conciliada com o banco.',
+    // Teto promocional compartilhado entre os cofrinhos do banco (domain.ts):
+    // só avisa quando a soma passa do menor teto.
+    for (const name of new Set(banks.map((bank) => bank.bank))) {
+      if (!productRules(name).sharedRateLimit) continue;
+      const group = banks.filter((bank) => bank.bank === name);
+      const sharedLimit = group
+        .filter((bank) => bank.rate_limit !== null)
+        .map((bank) => new Decimal(bank.rate_limit!))
+        .sort((a, b) => a.comparedTo(b))[0];
+      const total = group.reduce(
+        (sum, bank) => sum.plus(calculateRealized(bank, rates).grossBalance),
+        new Decimal(0),
       );
+      if (group.length > 1 && sharedLimit && total.gt(sharedLimit))
+        warnings.push(
+          `${name}: confira o limite promocional compartilhado entre seus cofrinhos. A distribuição desse limite ainda precisa ser conciliada com o banco.`,
+        );
+    }
     return [...new Set(warnings)];
   }, [scopedBanks, banks, rates]);
   const awaitingRates = useMemo(() => {
@@ -291,18 +327,19 @@ export default function VetraDashboard({
     return false;
   }, [scopedBanks, rates]);
   const statementItems = useMemo<StatementEntry[]>(() => {
+    const earningsOf = (bank: PiggyBank) =>
+      (
+        current.results.find((item) => item.bank.id === bank.id)?.result
+          .earnings ?? []
+      ).filter((earning) => !earning.netAmount.isZero());
     return scopedBanks
       .flatMap((bank) => {
-        // Rendimento diário = saldo do banco − saldo anterior − movimentos (o que o
-        // banco pagou, não o motor).
-        const earnings: StatementEntry[] = snapshotEarnings(
-          bank.snapshots,
-          bank.transactions,
-          rates,
-        ).map((earning) => ({
+        // O rendimento de cada dia, estimado pelo CDI e acertado pelos saldos
+        // que a pessoa informou.
+        const earnings: StatementEntry[] = earningsOf(bank).map((earning) => ({
           ...earning,
           type: 'earning',
-          id: `earning-${bank.id}-${earning.id}`,
+          id: `earning-${bank.id}-${earning.date}`,
           bank,
           date: earning.date,
           grossAmount: earning.grossAmount,
@@ -324,7 +361,7 @@ export default function VetraDashboard({
         const bDate = b.type === 'earning' ? b.date : b.transaction.occurred_at;
         return bDate.localeCompare(aDate) || b.type.localeCompare(a.type);
       });
-  }, [scopedBanks, rates]);
+  }, [scopedBanks, current]);
   // Rendimento por mês, atuais e encerrados (estes até o dia em que saíram).
   const yieldOverview = useMemo(() => {
     if (!isGeneral) return null;
@@ -367,17 +404,21 @@ export default function VetraDashboard({
     if (statementFilter === 'movements') return item.type === 'movement';
     return true;
   });
-  const calculatedPortfolio = current;
-  const earningsByDate = (start: string) =>
-    portfolioEarnings(calculatedPortfolio, start, today());
-  const todayEarnings = earningsByDate(today());
-  const monthEarnings = earningsByDate(`${today().slice(0, 7)}-01`);
-  const periodEarnings = portfolioEarnings(
-    calculatedPortfolio,
-    periodStart,
-    periodEnd,
-  );
-  const totalNetEarnings = calculatedPortfolio.lifetimeNetGain;
+  // A soma do extrato no período.
+  const earned = (start = '', end = '9999-12-31') =>
+    statementItems.reduce(
+      (sum, item) =>
+        item.type === 'earning' &&
+        item.date.slice(0, 10) >= start &&
+        item.date.slice(0, 10) <= end
+          ? sum.plus(item.netAmount)
+          : sum,
+      new Decimal(0),
+    );
+  const todayEarnings = earned(today(), today());
+  const monthEarnings = earned(`${today().slice(0, 7)}-01`, today());
+  const periodEarnings = earned(periodStart, periodEnd);
+  const totalNetEarnings = earned();
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -399,6 +440,21 @@ export default function VetraDashboard({
     setActiveId('all');
     await load();
   }
+  async function changed() {
+    await load(true);
+    void refreshWidgetsOnce();
+  }
+  async function removeMovement(id: string) {
+    const { error: failure } = await supabase
+      .from('transactions')
+      .delete()
+      .eq('id', id);
+    if (failure) return setError('Não foi possível apagar. Tente de novo.');
+    await changed();
+  }
+  const activeNow = active
+    ? current.results.find((item) => item.bank.id === active.id)?.result
+    : undefined;
   return (
     <main
       className="min-h-screen bg-background text-foreground"
@@ -416,7 +472,7 @@ export default function VetraDashboard({
         )}
         {overview ? (
           <FinanceOverview banks={banks} rates={rates} banksLoading={loading} />
-        ) : loading ? (
+        ) : loading || !settled ? (
           <DashboardDataSkeleton overview={false} />
         ) : !isGeneral && !active ? (
           <section className="rounded-3xl border bg-card p-8">
@@ -485,17 +541,10 @@ export default function VetraDashboard({
                       : 'bruto não informado pelo banco'}
                   </Private>
                 </p>
-                {staleDate && (
-                  <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                    Valor desatualizado: o banco ainda não informou o saldo de
-                    hoje. Mostrando o de {staleDate.slice(8)}/
-                    {staleDate.slice(5, 7)}.
-                  </p>
-                )}
                 {awaitingRates && (
                   <output className="mt-2 block text-xs text-muted-foreground">
-                    Sincronização automática do CDI. O saldo ainda não inclui os
-                    dias com taxas pendentes.
+                    O CDI dos últimos dias ainda não saiu. O saldo ainda não
+                    inclui esses dias.
                   </output>
                 )}
               </div>
@@ -526,7 +575,7 @@ export default function VetraDashboard({
                 <YieldOverview {...yieldOverview} />
               )}
               {banks.length === 0 ? (
-                <Empty />
+                <Empty onAdd={() => setDialog('new')} />
               ) : (
                 <>
                   <section className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -540,10 +589,45 @@ export default function VetraDashboard({
                         {viewName}
                       </h2>
                     </div>
-                    {/* Sem botão de sincronizar: a atualização é a da barra do topo. */}
                     <div className="flex flex-wrap gap-2">
-                      {!isGeneral && (
+                      {isGeneral ? (
+                        <Button
+                          variant="glass"
+                          onClick={() => setDialog('new')}
+                        >
+                          <Plus />
+                          Novo cofrinho
+                        </Button>
+                      ) : (
                         <>
+                          <Button
+                            variant="glass"
+                            onClick={() => setDialog('deposit')}
+                          >
+                            <ArrowDownLeft />
+                            Guardar
+                          </Button>
+                          <Button
+                            variant="glass-quiet"
+                            onClick={() => setDialog('withdrawal')}
+                          >
+                            <ArrowUpRight />
+                            Retirar
+                          </Button>
+                          <Button
+                            variant="glass-quiet"
+                            onClick={() => setDialog('balance')}
+                          >
+                            <RefreshCw />
+                            Atualizar saldo
+                          </Button>
+                          <Button
+                            variant="glass-quiet"
+                            onClick={() => setDialog('edit')}
+                          >
+                            <Pencil />
+                            Editar
+                          </Button>
                           <Button
                             variant="glass-quiet"
                             onClick={() => setDetailsOpen(true)}
@@ -560,15 +644,12 @@ export default function VetraDashboard({
                     </div>
                   </section>
                   <section className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <PeriodMetric label="Hoje" value={money(todayEarnings)} />
-                    <PeriodMetric label="No mês" value={money(monthEarnings)} />
-                    <PeriodMetric
-                      label="No período"
-                      value={money(periodEarnings)}
-                    />
+                    <PeriodMetric label="Hoje" value={todayEarnings} />
+                    <PeriodMetric label="No mês" value={monthEarnings} />
+                    <PeriodMetric label="No período" value={periodEarnings} />
                     <PeriodMetric
                       label="Desde o início"
-                      value={money(totalNetEarnings)}
+                      value={totalNetEarnings}
                     />
                   </section>
                   <section className="mb-7 grid overflow-hidden rounded-3xl border bg-border sm:grid-cols-2 lg:grid-cols-5">
@@ -585,9 +666,7 @@ export default function VetraDashboard({
                       }
                     />
                     <Metric
-                      label={
-                        current.taxesFromBank ? 'IR (banco)' : 'IR estimado'
-                      }
+                      label={'IR estimado'}
                       value={
                         current.taxDetailsIncomplete
                           ? 'Não informado'
@@ -595,9 +674,7 @@ export default function VetraDashboard({
                       }
                     />
                     <Metric
-                      label={
-                        current.taxesFromBank ? 'IOF (banco)' : 'IOF estimado'
-                      }
+                      label={'IOF estimado'}
                       value={`− ${money(current.iof)}`}
                     />
                     <Metric
@@ -613,9 +690,8 @@ export default function VetraDashboard({
                             Movimentações
                           </h2>
                           <p className="mt-1 text-sm text-muted-foreground">
-                            Extrato de {viewName}, com o que veio do banco. O
-                            rendimento de cada dia é o saldo daquele dia menos o
-                            do dia anterior.
+                            O que você guardou e retirou de {viewName}, e o
+                            rendimento de cada dia pelo CDI.
                           </p>
                         </div>
                         <div className="flex flex-col gap-2 sm:items-end">
@@ -722,6 +798,7 @@ export default function VetraDashboard({
                                 key={item.id}
                                 bank={item.bank}
                                 transaction={item.transaction}
+                                onDelete={removeMovement}
                               />
                             ),
                           )
@@ -740,8 +817,41 @@ export default function VetraDashboard({
           </>
         )}
       </div>
+      {dialog === 'new' && (
+        <VaultFormDialog onClose={() => setDialog(null)} onSaved={changed} />
+      )}
       {active && !isGeneral && (
         <>
+          {dialog === 'edit' && (
+            <VaultFormDialog
+              vault={active}
+              onClose={() => setDialog(null)}
+              onSaved={changed}
+              onDeleted={() => {
+                setActiveId('all');
+                return changed();
+              }}
+            />
+          )}
+          {(dialog === 'deposit' || dialog === 'withdrawal') && (
+            <VaultMoveDialog
+              vault={active}
+              kind={dialog}
+              available={activeNow?.netBalance ?? new Decimal(0)}
+              accounts={accounts}
+              onClose={() => setDialog(null)}
+              onSaved={changed}
+            />
+          )}
+          {dialog === 'balance' && activeNow && (
+            <VaultBalanceDialog
+              vault={active}
+              net={activeNow.netBalance}
+              taxes={activeNow.grossBalance.minus(activeNow.netBalance)}
+              onClose={() => setDialog(null)}
+              onSaved={changed}
+            />
+          )}
           <VaultDetailsDialog
             open={detailsOpen}
             onOpenChange={setDetailsOpen}

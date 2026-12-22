@@ -1,11 +1,11 @@
+import { dateFormat } from '@/lib/intl-cache';
 import type { FinancialEntry } from './financial-tracker';
 
-/** Categoria do estorno (card-entries.ts é só do servidor). */
+/** Categoria do estorno. */
 const REFUND = 'Estorno';
 
 /**
- * O que conta no "Entrou": renda (lib/pluggy/income-entries.ts), depósitos
- * do Flash e lançamentos manuais. Estorno fica de fora.
+ * O que conta no "Entrou": toda entrada lançada. Estorno fica de fora.
  */
 export const countsAsIncome = (
   entry: Pick<
@@ -18,7 +18,7 @@ export const countsAsIncome = (
   entry.category !== REFUND;
 
 const saoMonth = (iso: string) =>
-  new Intl.DateTimeFormat('en-CA', {
+  dateFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
     year: 'numeric',
     month: '2-digit',
@@ -55,8 +55,11 @@ export function incomeMonths(entries: FinancialEntry[]) {
     if (!countsAsIncome(entry)) continue;
     const month = saoMonth(entry.occurred_at);
     months.set(entry.id, month);
-    if (isSalary(entry))
-      salaries.set(month, [...(salaries.get(month) ?? []), entry]);
+    if (isSalary(entry)) {
+      const list = salaries.get(month);
+      if (list) list.push(entry);
+      else salaries.set(month, [entry]);
+    }
   }
   for (const [month, group] of salaries) {
     if (group.length < 2) continue;

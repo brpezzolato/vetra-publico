@@ -16,7 +16,14 @@ import { cn } from '@/lib/utils';
    Toque numa aba distante passa por cada aba do caminho.
    Durante o deslize só muda `transform`:
    - `onChange` só no fim da animação (re-render no meio travava);
-   - a altura acompanha cada página e anima junto (`contain: layout`);
+   - a altura não anima: no começo do movimento vira a maior das duas
+     páginas e, no fim, a da página que ficou. Nada vem abaixo da fileira,
+     então isso não aparece, e o quadro não tem layout nenhum (antes a
+     altura mudava a cada quadro e recalculava a página inteira);
+   - indo para uma página mais curta com a tela rolada até embaixo, a
+     rolagem sobe junto com o deslize, até o fim dela. Encolher no fim sem
+     isso fazia o navegador puxar a rolagem de uma vez, e a página pulava. Se a conta errar, `fit` devolve o que o
+     navegador puxou e a sobra sai quando a pessoa rola para cima;
    - movimento aplicado uma vez por quadro (rAF);
    - recorte reto (`overflow: clip`).
    `touch-action: pan-y`: rolagem vertical é do navegador.
@@ -42,6 +49,7 @@ export function SwipePager({
   onPlace,
   ref,
   className,
+  pageClassName,
 }: {
   index: number;
   onChange: (index: number) => void;
@@ -54,6 +62,8 @@ export function SwipePager({
   /** Controle externo (`scrub`/`release`). */
   ref?: Ref<PagerControl>;
   className?: string;
+  /** Classe de cada página (o fundo do cartão vai nela). */
+  pageClassName?: string;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -80,8 +90,103 @@ export function SwipePager({
   const width = () => viewportRef.current?.clientWidth || 1;
 
   const heightOf = (page: number) => pageRefs.current[page]?.offsetHeight ?? 0;
+  // Altura já aberta para o movimento: as páginas que cabem nela.
+  const opened = useRef<{ from: number; to: number } | null>(null);
 
-  /** Põe a fileira em `page` deslocada `dx` px; a altura interpola com a vizinha. */
+  /** Abre a altura para caber `from`…`to` (uma vez por movimento). */
+  const open = (from: number, to: number) => {
+    const viewport = viewportRef.current;
+    const lo = Math.max(0, Math.min(from, to));
+    const hi = Math.min(count - 1, Math.max(from, to));
+    const known = opened.current;
+    if (!viewport || (known && known.from <= lo && known.to >= hi)) return;
+    const range = {
+      from: Math.min(lo, known?.from ?? lo),
+      to: Math.max(hi, known?.to ?? hi),
+    };
+    opened.current = range;
+    stopShrinking();
+    let height = 0;
+    for (let page = range.from; page <= range.to; page++)
+      height = Math.max(height, heightOf(page));
+    viewport.style.height = `${height}px`;
+  };
+
+  // Rolagem subindo junto com o deslize.
+  const scrollFrame = useRef(0);
+  /** Onde a rolagem termina; `null` parada. */
+  const scrollEnd = useRef<number | null>(null);
+  const stopScroll = () => {
+    window.cancelAnimationFrame(scrollFrame.current);
+    scrollEnd.current = null;
+  };
+  /** Sobe a rolagem `distance` px em `duration` ms, na curva do deslize. */
+  const scrollUp = (distance: number, duration: number) => {
+    stopScroll();
+    const from = window.scrollY;
+    scrollEnd.current = from - distance;
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / Math.max(1, duration));
+      const eased = 1 - (1 - t) ** 4;
+      window.scrollTo({ top: from - distance * eased, behavior: 'instant' });
+      if (t < 1) scrollFrame.current = window.requestAnimationFrame(step);
+      else scrollEnd.current = null;
+    };
+    scrollFrame.current = window.requestAnimationFrame(step);
+  };
+  /** Quanto a rolagem passaria do fim se a fileira tivesse `height` px. */
+  const overflowAt = (height: number) => {
+    const viewport = viewportRef.current;
+    const root = document.scrollingElement ?? document.documentElement;
+    if (!viewport) return 0;
+    const shrink = viewport.offsetHeight - height;
+    if (shrink <= 0) return 0;
+    return Math.max(
+      0,
+      window.scrollY - (root.scrollHeight - shrink - root.clientHeight),
+    );
+  };
+
+  // Rede de segurança: altura devolvida por `fit` até a pessoa rolar.
+  const shrinking = useRef<(() => void) | null>(null);
+  const stopShrinking = () => {
+    if (!shrinking.current) return;
+    window.removeEventListener('scroll', shrinking.current);
+    shrinking.current = null;
+  };
+
+  /** Parado: a altura é a da página na tela. */
+  const fit = () => {
+    const viewport = viewportRef.current;
+    opened.current = null;
+    stopShrinking();
+    if (!viewport) return;
+    const target = heightOf(shown.current);
+    const y = window.scrollY;
+    viewport.style.height = `${target}px`;
+    // Ler a rolagem aplica o layout: se o navegador a puxou, devolve antes
+    // de desenhar.
+    const lost = y - window.scrollY;
+    if (lost < 0.5) return;
+    viewport.style.height = `${target + lost}px`;
+    window.scrollTo({ top: y, behavior: 'instant' });
+    let queued = 0;
+    const onScroll = () => {
+      if (queued) return;
+      queued = window.requestAnimationFrame(() => {
+        queued = 0;
+        if (shrinking.current !== onScroll) return;
+        const extra = Math.max(0, lost - Math.max(0, y - window.scrollY));
+        viewport.style.height = `${target + extra}px`;
+        if (!extra) stopShrinking();
+      });
+    };
+    shrinking.current = onScroll;
+    window.addEventListener('scroll', onScroll, { passive: true });
+  };
+
+  /** Põe a fileira em `page` deslocada `dx` px. */
   const place = (page: number, dx: number, duration: number) => {
     const track = trackRef.current;
     const viewport = viewportRef.current;
@@ -90,20 +195,10 @@ export function SwipePager({
       track.style.transition = timing ? `transform ${timing}` : 'none';
       track.style.transform = `translate3d(${-page * width() + dx}px, 0, 0)`;
     }
-    if (viewport) {
-      // Lido pelo deslize entre telas (bottom-tab-bar.tsx): na ponta, o
-      // arrasto para fora troca de tela em vez de esticar a fileira.
-      viewport.dataset.page = String(page);
-      const neighbour = Math.min(
-        count - 1,
-        Math.max(0, page + (dx < 0 ? 1 : -1)),
-      );
-      const progress = Math.min(1, Math.abs(dx) / width());
-      const from = heightOf(page);
-      const height = from + (heightOf(neighbour) - from) * progress;
-      viewport.style.transition = timing ? `height ${timing}` : 'none';
-      viewport.style.height = `${Math.round(height)}px`;
-    }
+    // Lido pelo deslize entre telas (bottom-tab-bar.tsx): na ponta, o
+    // arrasto para fora troca de tela em vez de esticar a fileira.
+    if (viewport) viewport.dataset.page = String(page);
+    if (dx) open(page, page + (dx < 0 ? 1 : -1));
     onPlace?.(page - dx / width(), timing);
   };
 
@@ -112,11 +207,22 @@ export function SwipePager({
     window.clearTimeout(settleTimer.current);
     const distance = Math.max(1, Math.abs(page - shown.current));
     const duration = forced ?? BASE_MS + (distance - 1) * STEP_MS;
+    open(shown.current, page);
+    // Mais curta e rolada até embaixo: sobe junto, para não pular no fim.
+    const over = overflowAt(heightOf(page));
+    if (over > 0) scrollUp(over, duration);
     place(page, 0, duration);
     shown.current = page;
     moving.current = true;
     settleTimer.current = window.setTimeout(() => {
       moving.current = false;
+      // O último quadro da rolagem pode chegar depois do fim do deslize.
+      if (scrollEnd.current !== null) {
+        const end = scrollEnd.current;
+        stopScroll();
+        window.scrollTo({ top: end, behavior: 'instant' });
+      }
+      fit();
       if (notify) onChange(page);
     }, duration);
   };
@@ -128,12 +234,13 @@ export function SwipePager({
   useLayoutEffect(() => followIndex(index), [index]);
 
   // Primeira posição, e de novo se a largura mudar (girar o celular).
-  const placeShown = useEffectEvent(() => place(shown.current, 0, 0));
+  const placeShown = useEffectEvent(() => {
+    place(shown.current, 0, 0);
+    fit();
+  });
   const fitShown = useEffectEvent(() => {
-    const viewport = viewportRef.current;
-    if (!viewport || drag.current || moving.current) return;
-    viewport.style.transition = 'none';
-    viewport.style.height = `${heightOf(shown.current)}px`;
+    if (drag.current || moving.current) return;
+    fit();
   });
   useLayoutEffect(() => {
     placeShown();
@@ -183,6 +290,8 @@ export function SwipePager({
     () => () => {
       window.clearTimeout(settleTimer.current);
       window.cancelAnimationFrame(frame.current);
+      stopScroll();
+      stopShrinking();
     },
     [],
   );
@@ -209,6 +318,8 @@ export function SwipePager({
       className={cn('touch-pan-y overflow-clip', className)}
       onPointerDown={(event) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return;
+        // Dedo na tela: a rolagem é dele.
+        stopScroll();
         dragged.current = false;
         drag.current = {
           id: event.pointerId,
@@ -284,7 +395,10 @@ export function SwipePager({
             }}
             aria-hidden={position !== index}
             inert={position !== index}
-            className="w-full min-w-0 shrink-0 [contain:layout]"
+            className={cn(
+              'w-full min-w-0 shrink-0 [contain:layout]',
+              pageClassName,
+            )}
           >
             {page}
           </div>

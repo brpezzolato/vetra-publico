@@ -1,5 +1,5 @@
 /** Primeiro nome para a saudação da home: do perfil ou, sem ele, do e-mail
- * antes do @ ("bruno.pezzolato" vira "Bruno"). Vazio se não houver nada. */
+ * antes do @ ("ana.souza" vira "Ana"). Vazio se não houver nada. */
 export function firstName(user: {
   email?: string | null;
   user_metadata?: Record<string, unknown> | null;

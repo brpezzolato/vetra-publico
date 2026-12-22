@@ -1,3 +1,4 @@
+import { pageUser } from '@/lib/supabase/page-user';
 import { redirect } from 'next/navigation';
 import { ReviewQueueView } from '@/components/review-queue-view';
 import { loadFinancialEntries } from '@/lib/financial-entries-query';
@@ -7,9 +8,7 @@ import { createClient } from '@/lib/supabase/server';
 
 export default async function ReviewPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await pageUser(supabase);
   if (!user) redirect('/auth');
   const [entries, cards, skipped, rules] = await Promise.all([
     loadFinancialEntries(supabase),

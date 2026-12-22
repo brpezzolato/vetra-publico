@@ -1,15 +1,25 @@
 'use client';
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from '@/components/navigation-link';
 import { TAB_SECTIONS, isActiveSection } from '@/lib/app-sections';
 import { cn } from '@/lib/utils';
+import {
+  SCREEN_ENTER_MS,
+  markScreenChange,
+  takeScreenChange,
+} from '@/lib/screen-transition';
 
 /* Barra de abas do celular, presa na borda de baixo, em todas as telas do
    app. Some no computador (lá a navegação é a barra do topo), nas páginas
-   públicas e no Vetra AI, onde o campo da conversa ocupa a borda de baixo. O
-   porquinho do Vetra AI (vetra-ai-bubble.tsx) não desce abaixo dela.
+   públicas e na tela de desbloqueio.
 
    A pílula atrás da aba ativa desliza no toque e também se arrasta, como a
    das abas da home: segue o dedo e, ao soltar, vai com mola para a aba mais
@@ -27,9 +37,19 @@ import { cn } from '@/lib/utils';
    adiante quando está na primeira ou na última página. As bordas da tela
    (24 px) ficam para o voltar do iPhone. */
 
-const HIDDEN = ['/auth', '/offline', '/desbloquear', '/assistente'];
+const HIDDEN = ['/auth', '/offline', '/desbloquear', '/privacidade', '/termos'];
 const LAST = TAB_SECTIONS.length - 1;
-const SPRING = 'transform 420ms cubic-bezier(0.34, 1.3, 0.64, 1)';
+const SPRING_MS = 420;
+const SPRING = `transform ${SPRING_MS}ms cubic-bezier(0.34, 1.3, 0.64, 1)`;
+/**
+ * Quando a tela nova monta, contado do começo da mola. Montar junto travava a
+ * animação; esperar o fim (`transitionend`) deixava a troca lenta. A curva
+ * passa do alvo perto da metade, e é aí que a tela entra: no deslize, a
+ * pílula anda uma casa só e pode montar antes; solta do arrasto, ela ainda
+ * corre o embalo.
+ */
+const NAVIGATE_AFTER_SWIPE_MS = Math.round(SPRING_MS * 0.38);
+const NAVIGATE_AFTER_DRAG_MS = Math.round(SPRING_MS * 0.524);
 
 type Drag = {
   id: number;
@@ -49,7 +69,7 @@ const reducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const SWIPE_SKIP =
-  'input, textarea, select, [contenteditable="true"], [role="slider"], [data-no-page-swipe], .vetra-tabbar, .vetra-ai-bubble, dialog, [role="dialog"]';
+  'input, textarea, select, [contenteditable="true"], [role="slider"], [data-no-page-swipe], .vetra-tabbar, dialog, [role="dialog"]';
 
 /** Algo sob o dedo já usa o arrasto de lado nessa direção? */
 function claimsSwipe(target: Element, dx: number) {
@@ -114,8 +134,27 @@ export function BottomTabBar() {
       pill.style.transform = `translate3d(${target * 100}%, 0, 0)`;
     }
     setTapped(href);
-    window.setTimeout(() => router.push(href), 160);
+    window.setTimeout(() => router.push(href), NAVIGATE_AFTER_SWIPE_MS);
   });
+  // A tela nova entra do lado de onde veio o gesto, antes do primeiro
+  // quadro (layout effect). Web Animations em transform/opacity: o
+  // compositor anima sozinho, sem esperar o processador.
+  useLayoutEffect(() => {
+    const dir = takeScreenChange();
+    if (!dir || reducedMotion()) return;
+    const main = [...document.querySelectorAll('main')].find(
+      (node) => node.getClientRects().length > 0,
+    );
+    if (!main) return;
+    main.animate(
+      [
+        { transform: `translate3d(${dir * 28}%, 0, 0)`, opacity: 0 },
+        { transform: 'translate3d(0, 0, 0)', opacity: 1 },
+      ],
+      { duration: SCREEN_ENTER_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
+  }, [pathname]);
+
   useEffect(() => {
     const at = TAB_SECTIONS.findIndex((item) =>
       isActiveSection(pathname, item.href),
@@ -134,7 +173,15 @@ export function BottomTabBar() {
     const start = (event: TouchEvent) => {
       swipe = null;
       if (event.touches.length !== 1 || wide.matches) return;
-      if (document.querySelector('dialog[open], [role="dialog"]')) return;
+      // Só diálogo visível: os de telas escondidas (montadas) não contam.
+      if (
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            'dialog[open], [role="dialog"]',
+          ),
+        ].some((element) => element.getClientRects().length > 0)
+      )
+        return;
       const touch = event.touches[0];
       if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) return;
       swipe = {
@@ -210,10 +257,13 @@ export function BottomTabBar() {
         if (!reducedMotion()) {
           page.style.transition =
             'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out';
-          page.style.transform = `translate3d(${state.dx < 0 ? -width * 0.4 : width * 0.4}px, 0, 0)`;
+          // Segue em frente, nunca volta para trás do dedo.
+          const out = Math.max(Math.abs(state.dx) + 48, width * 0.4);
+          page.style.transform = `translate3d(${state.dx < 0 ? -out : out}px, 0, 0)`;
           page.style.opacity = '0';
         }
         gone = page;
+        markScreenChange(state.dx < 0 ? 1 : -1);
         // Se a tela nova não vier, a antiga volta.
         restore = window.setTimeout(() => clear(page), 4000);
         swipeTo(target);
@@ -352,10 +402,10 @@ export function BottomTabBar() {
     setHover(null);
     const href = TAB_SECTIONS[target].href;
     setTapped(href);
-    // A tela nova monta depois da mola quase assentar: montar junto travava
-    // a animação.
-    if (!isActiveSection(pathname, href))
-      window.setTimeout(() => router.push(href), 220);
+    if (!isActiveSection(pathname, href)) {
+      markScreenChange(target >= Math.max(index, 0) ? 1 : -1);
+      window.setTimeout(() => router.push(href), NAVIGATE_AFTER_DRAG_MS);
+    }
   };
 
   return (
@@ -409,6 +459,8 @@ export function BottomTabBar() {
                 onClick={() => {
                   movePill(position, true);
                   setTapped(item.href);
+                  if (!isActiveSection(pathname, item.href))
+                    markScreenChange(position >= Math.max(index, 0) ? 1 : -1);
                 }}
                 className={cn(
                   'relative flex flex-col items-center gap-1 pb-1 text-[10.5px] text-muted-foreground transition-colors duration-200',

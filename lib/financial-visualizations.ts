@@ -1,3 +1,4 @@
+import { dateFormat } from '@/lib/intl-cache';
 import Decimal from 'decimal.js';
 import type { FinancialEntry } from './financial-tracker';
 import { saoDate } from './expense-insights';
@@ -36,7 +37,7 @@ export function daysInMonth(month: string) {
 
 export function monthLabel(month: string, style: 'short' | 'long' = 'short') {
   const [year, index] = month.split('-').map(Number);
-  return new Intl.DateTimeFormat('pt-BR', { month: style })
+  return dateFormat('pt-BR', { month: style })
     .format(new Date(Date.UTC(year, index - 1, 15)))
     .replace('.', '');
 }
@@ -394,20 +395,14 @@ export function buildFinancialVisualizations(
     method: resolvePaymentMethod(item.name, cards) as PaymentMethodId,
   }));
 
-  // Benefit card and paid-by-others money didn't leave the owner's pocket.
-  const benefit = sum(
-    periodEntries.filter(
-      (entry) => resolvePaymentMethod(entry.account, cards) === 'flash',
-    ),
-  );
+  // O que outra pessoa pagou não saiu do bolso de quem usa o app.
   const otherPayer = sum(
     periodEntries.filter(
       (entry) => entry.account.trim() === OTHER_PAYER_ACCOUNT,
     ),
   );
   const payers = {
-    own: periodTotal.minus(benefit).minus(otherPayer).toNumber(),
-    benefit: benefit.toNumber(),
+    own: periodTotal.minus(otherPayer).toNumber(),
     otherPayer: otherPayer.toNumber(),
   };
 

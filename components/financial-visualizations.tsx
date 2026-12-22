@@ -319,14 +319,8 @@ function Headline({ data, shortMonth }: { data: Data; shortMonth: string }) {
         label="Do seu bolso"
         value={payers.own}
         detail={
-          payers.benefit > 0 || payers.otherPayer > 0 ? (
+          payers.otherPayer > 0 ? (
             <>
-              {payers.benefit > 0 && (
-                <>
-                  <Private>{money(payers.benefit)}</Private> do benefício
-                </>
-              )}
-              {payers.benefit > 0 && payers.otherPayer > 0 && ' · '}
               {payers.otherPayer > 0 && (
                 <>
                   <Private>{money(payers.otherPayer)}</Private> pagos por outra

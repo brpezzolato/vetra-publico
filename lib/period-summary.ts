@@ -9,7 +9,7 @@ const sum = (entries: FinancialEntry[]) =>
 const spentIn = (entries: FinancialEntry[]) =>
   sum(entries.filter((entry) => entry.entry_type === 'expense'));
 
-// Só a renda de verdade: sem depósito do Flash nem estorno (lib/income.ts).
+// Só a renda de verdade: sem estorno (lib/income.ts).
 const receivedIn = (entries: FinancialEntry[]) =>
   sum(entries.filter(countsAsIncome));
 
@@ -23,7 +23,11 @@ function ranked(
   const groups = new Map<string, FinancialEntry[]>();
   for (const entry of expenses) {
     const name = key(entry) || '—';
-    groups.set(name, [...(groups.get(name) ?? []), entry]);
+    {
+      const list = groups.get(name);
+      if (list) list.push(entry);
+      else groups.set(name, [entry]);
+    }
   }
   return [...groups.entries()]
     .map(([name, group]) => {

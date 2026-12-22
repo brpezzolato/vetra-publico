@@ -118,7 +118,7 @@ function taxesFor(
   bank: PiggyBank,
   postingBasis: YieldConvention['postingBasis'],
 ) {
-  const iofExempt = bank.iof_rule.toLowerCase().includes('isento');
+  const iofExempt = bank.iof_exempt;
   const provisions =
     postingBasis === 'gross-provisioned' &&
     (bank.tax_rule !== 'Isento' || !iofExempt);

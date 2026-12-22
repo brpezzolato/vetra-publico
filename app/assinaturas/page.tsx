@@ -1,3 +1,4 @@
+import { pageUser } from '@/lib/supabase/page-user';
 import { redirect } from 'next/navigation';
 import { SubscriptionsCenter } from '@/components/subscriptions-center';
 import { loadFinancialEntries } from '@/lib/financial-entries-query';
@@ -9,9 +10,7 @@ import { syncSubscriptionCharges } from '@/lib/subscription-sync';
 
 export default async function SubscriptionsPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await pageUser(supabase);
   if (!user) redirect('/auth');
   // Liga as cobranças que chegaram e vira o mês antes de mostrar.
   await syncSubscriptionCharges(supabase, user.id).catch(() => null);

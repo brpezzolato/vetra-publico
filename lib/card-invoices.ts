@@ -98,8 +98,7 @@ export function projectInstallments(
         const month = addMonths(baseMonth, index + 1).slice(0, 7);
         return {
           ...entry,
-          id: `${entry.id}:prevista:${number}`,
-          external_id: null,
+          id: `${entry.id}:prevista:${number}`, // projectedSourceId desfaz
           // Mesmo dia da compra, um mês depois de cada anterior.
           occurred_at: `${addMonths(saoDate(entry.occurred_at), index + 1)}T15:00:00Z`,
           installment_number: number,
@@ -107,13 +106,36 @@ export function projectInstallments(
             monthDay(month, cycle.due_day),
             cycle,
           ),
-          bank_status: 'PENDING' as const,
           projected: true,
         };
       },
     );
   });
 }
+
+/**
+ * As parcelas previstas de todos os cartões de crédito, como na fatura: para
+ * a lista de gastos mostrar a 2/2 que o PicPay ainda não mandou.
+ */
+export function projectedInstallmentsFor(
+  entries: FinancialEntry[],
+  cycles: CardCycle[],
+): FinancialEntry[] {
+  return cycles
+    .filter((cycle) => cycle.kind === 'credit')
+    .flatMap((cycle) =>
+      projectInstallments(
+        entries.filter((entry) => entry.account === cycle.account),
+        cycle,
+        (entry) =>
+          entry.invoice_due_override ??
+          settleDue(invoiceFor(saoDate(entry.occurred_at), cycle).due, cycle),
+      ),
+    );
+}
+
+/** A compra de verdade por trás de uma parcela prevista (o próprio id fora dela). */
+export const projectedSourceId = (id: string) => id.split(':prevista:')[0];
 
 export type CardInvoice = {
   account: string;
@@ -137,6 +159,8 @@ export type CardInvoice = {
   /** O banco fechou e ela está paga. */
   settled: boolean;
   entries: FinancialEntry[];
+  /** Estornos do banco nesta fatura (já descontados do total). */
+  refunds?: FinancialEntry[];
   payments: CardInvoicePayment[];
   /** Pagamentos reais (do banco ou lançados), do mais antigo ao mais novo. */
   paidOn: { date: string; amount: string }[];
@@ -150,12 +174,14 @@ export type CardInvoicePayment = {
   invoice_due: string;
   amount: string | number;
   paid_at: string;
+  /** De que conta saiu (lib/account-balance.ts); nulo se não informada. */
+  paid_from?: string | null;
   notes?: string | null;
   created_at: string;
   updated_at: string;
 };
 
-/** Uma fatura fechada, como o banco informou pela Pluggy. */
+/** Uma fatura fechada, como o banco informou. */
 export type CardBill = {
   account: string;
   due_date: string;
@@ -167,7 +193,7 @@ export type CardBill = {
   payments?: { date: string; amount: number | string }[] | null;
 };
 
-/** O limite do cartão, como o banco informou pela Pluggy. */
+/** O limite do cartão, como o banco informou. */
 export type CardLimitInfo = {
   account: string;
   credit_limit: number | string | null;
@@ -180,64 +206,6 @@ export type CreditCardInvoices = {
   current: CardInvoice;
   invoices: CardInvoice[];
 };
-
-/** Pagamento visto na lista do cartão (`card_payment_events`). */
-export type CardPaymentEvent = {
-  account: string;
-  paid_on: string;
-  amount: number | string;
-};
-
-/**
- * Pagamento que o banco mostrou na lista do cartão e que nenhuma fatura
- * fechada nem pagamento lançado conta: é antecipado e abate a fatura aberta
- * no dia (PicPay, 03/11/2026, R$ 167,50). A mesma operação chega com ids
- * diferentes; conta uma vez por cartão, dia e valor. Quando a fatura fecha, o
- * banco passa a listá-lo e ele sai daqui.
- */
-export function earlyPayments(
-  events: CardPaymentEvent[],
-  bills: CardBill[],
-  recorded: CardInvoicePayment[],
-  cycles: CardCycle[],
-  today = saoDate(new Date().toISOString()),
-): CardInvoicePayment[] {
-  const key = (account: string, date: string, amount: Decimal.Value) =>
-    `${account}|${date}|${new Decimal(amount).toFixed(2)}`;
-  const seen = new Set([
-    ...bills.flatMap((bill) =>
-      (bill.payments ?? []).map((payment) =>
-        key(bill.account, payment.date, payment.amount),
-      ),
-    ),
-    ...recorded.map((payment) =>
-      key(payment.account, saoDate(payment.paid_at), payment.amount),
-    ),
-  ]);
-  const result: CardInvoicePayment[] = [];
-  for (const event of events) {
-    const id = key(event.account, event.paid_on, event.amount);
-    const cycle = cycles.find((item) => item.account === event.account);
-    if (seen.has(id) || !cycle || new Decimal(event.amount).lte(0)) continue;
-    seen.add(id);
-    // Só fatura que ainda não venceu: a passada já se resolveu com o banco.
-    const due = invoiceFor(event.paid_on, cycle).due;
-    if (due < today) continue;
-    const at = `${event.paid_on}T12:00:00-03:00`;
-    result.push({
-      id: `event:${id}`,
-      user_id: '',
-      account: event.account,
-      invoice_due: due,
-      amount: new Decimal(event.amount).toFixed(2),
-      paid_at: at,
-      notes: 'Visto na lista do cartão',
-      created_at: at,
-      updated_at: at,
-    });
-  }
-  return result;
-}
 
 export function buildCreditCardInvoices(
   entries: FinancialEntry[],
@@ -299,7 +267,7 @@ export function buildCreditCardInvoices(
     // - em cartão do banco, pagamento sozinho não cria fatura (evita fantasmas).
     const fromBank = bills.some((bill) => bill.account === card.account);
     // Cartão novo sem fatura fechada: se o banco já pôs todas as compras numa
-    // fatura posterior (`invoice_due_override` vindo da previsão da Pluggy), a
+    // fatura posterior (`invoice_due_override` ), a
     // do ciclo de agora não existe e não entra vazia como "atual" (Itaú
     // Crédito, primeira fatura em 29/11/2026).
     const firstBillLater =
@@ -315,8 +283,13 @@ export function buildCreditCardInvoices(
     // Sem fatura do banco, pagamento para uma fatura sem compras abate a
     // primeira seguinte que tem; vale também depois que aquela fecha.
     const purchaseDues = [...grouped.keys()].sort();
-    for (const payment of payments) {
-      if (payment.account !== card.account) continue;
+    for (const raw of payments) {
+      if (raw.account !== card.account) continue;
+      // Pagamento gravado com o vencimento nominal vai para o real.
+      const payment = {
+        ...raw,
+        invoice_due: settleDue(raw.invoice_due, cycle),
+      };
       if (
         bills.some(
           (bill) =>
@@ -413,7 +386,7 @@ export function buildCreditCardInvoices(
         const charged = bill ? new Decimal(bill.total) : expected;
         // O que o banco cobrou além de compras e crédito; deveria ser zero.
         const adjustments = bill ? charged.minus(expected) : new Decimal(0);
-        // Fechada, não vencida e sem fatura da Pluggy: se o cartão deve menos que
+        // Fechada, não vencida e sem fatura do banco: se o cartão deve menos que
         // ela cobra, a diferença foi paga (o limite atualiza antes).
         const closed =
           (bill?.closing_date ?? group.closing) <= referenceDate &&
@@ -438,8 +411,8 @@ export function buildCreditCardInvoices(
           carried: carried && !carried.isZero() ? carried.toFixed(2) : null,
           adjustments: adjustments.isZero() ? null : adjustments.toFixed(2),
           settled:
-            (!!bill || (fromLimit !== null && charged.gt(0))) &&
-            paid.gte(charged),
+            paid.gte(charged) &&
+            (!!bill || (charged.gt(0) && (closed || due < referenceDate))),
           closed,
           minimum:
             bill?.minimum === null || bill?.minimum === undefined
@@ -448,6 +421,7 @@ export function buildCreditCardInvoices(
           entries: [...group.entries].sort((a, b) =>
             b.occurred_at.localeCompare(a.occurred_at),
           ),
+          refunds: group.refunds,
           payments: [...group.payments].sort((a, b) =>
             b.paid_at.localeCompare(a.paid_at),
           ),
@@ -488,7 +462,7 @@ export function buildCreditCardInvoices(
 
 /**
  * Estágio com os nomes do Nubank: "fechada" (fechou, não venceu), "atual"
- * (recebendo compras), "próximas". Faturas e Vetra AI usam a mesma régua.
+ * (recebendo compras), "próximas". Todas as telas usam a mesma régua.
  */
 export function invoiceStage(
   invoice: Pick<CardInvoice, 'due' | 'closing'>,
@@ -511,11 +485,7 @@ export function invoiceStage(
  * O que já foi pago cobre as compras em ordem: o crédito que veio da
  * anterior (`carried`, antecipação) cobre as mais antigas; cada pagamento,
  * as que já existiam no dia dele, da mais velha para a mais nova (o que
- * sobrar segue para as seguintes). Antes descontava tudo: no Nubank
- * (19/11/2026) a compra "fora" já paga com antecipação saía de novo, de
- * compras que nem a incluíam (R$ 122,87 em vez de R$ 282,77). Cobrir
- * sempre as "fora" primeiro também erra: no PicPay o pagamento era da parte
- * do Bruno, das compras anteriores a ele.
+ * sobrar segue para as seguintes).
  */
 export function ownBalance(invoice: CardInvoice) {
   const purchases = invoice.entries
@@ -550,7 +520,9 @@ export function ownBalance(invoice: CardInvoice) {
   }
   // Pago sem data (ou além das compras daquele dia): cobre o que sobrar.
   cover(spare.plus(Decimal.max(new Decimal(invoice.paid).minus(dated), 0)));
-  const refunds = invoice.entries
+  // Os estornos ficam em `refunds`; antes só `entries` era lido e o estorno
+  // fora das contas nunca devolvia (Nubank, jan/2027: R$ 0 em vez de 32,70).
+  const refunds = [...invoice.entries, ...(invoice.refunds ?? [])]
     .filter(
       (entry) => entry.entry_type === 'income' && entry.excluded_from_totals,
     )

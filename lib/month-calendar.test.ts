@@ -19,7 +19,6 @@ const entry = (
   account: 'Nubank',
   occurred_at,
   source: 'manual',
-  external_id: null,
   created_at: occurred_at,
   updated_at: occurred_at,
   ...extra,
@@ -30,6 +29,7 @@ const cards: PaymentCard[] = [
     user_id: 'user',
     account: 'Nubank',
     bank_id: 'nubank',
+    kind: 'credit',
     created_at: '',
     updated_at: '',
   },
@@ -125,30 +125,6 @@ describe('calendário do mês', () => {
         day.events.some((event) => event.title === 'Anual'),
       ),
     ).toBe(false);
-  });
-
-  it('mostra o depósito do Flash que caiu e o próximo previsto', () => {
-    const flash = (day: string) =>
-      entry(`${day}T15:00:00Z`, '900.00', {
-        entry_type: 'income',
-        account: 'Flash',
-      });
-    const calendar = monthCalendar({
-      month: '2026-10',
-      today: '2026-10-02',
-      entries: [flash('2026-08-23'), flash('2026-09-22')],
-      cards,
-      cycles,
-      payments: [],
-      subscriptions: [],
-    });
-    expect(on(calendar, '2026-10-22').events[0]).toMatchObject({
-      kind: 'benefit',
-      estimated: true,
-      amount: null,
-    });
-    // Depósito não é saída.
-    expect(on(calendar, '2026-10-22').outflow).toBe('0.00');
   });
 
   it('soma o gasto real só dos dias que já passaram', () => {

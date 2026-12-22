@@ -17,7 +17,6 @@ const entry = (
   description: id,
   account: 'Cartão',
   source: 'manual',
-  external_id: null,
   created_at: occurred_at,
   updated_at: occurred_at,
 });

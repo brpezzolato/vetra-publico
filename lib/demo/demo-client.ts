@@ -1,11 +1,13 @@
-import { endDemoSession, startDemoSession } from './demo-session';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DEMO_USER_ID, demoTables } from './demo-data';
 
-/* Protótipo: Supabase falso em memória, com os dados fictícios de
-   lib/demo/demo-data.ts. Nada sai para servidor nenhum. */
+/* Modo demonstração: Supabase falso em memória (lib/demo/demo-data.ts) para
+   vídeos e prints sem dados reais. Só com NEXT_PUBLIC_VETRA_DEMO=1 e fora de
+   produção; nada sai para o Supabase. */
 
-export const DEMO_MODE = true;
+export const DEMO_MODE =
+  process.env.NEXT_PUBLIC_VETRA_DEMO === '1' &&
+  process.env.NODE_ENV !== 'production';
 
 type Row = Record<string, unknown>;
 type Filter = (row: Row) => boolean;
@@ -134,6 +136,11 @@ function relations(select: string) {
   }
   return found;
 }
+
+/** Os valores padrão que o banco de verdade preenche. */
+const DEFAULTS: Record<string, Row> = {
+  financial_entries: { excluded_from_totals: false, source: 'manual' },
+};
 
 class DemoQuery implements PromiseLike<unknown> {
   private filters: Filter[] = [];
@@ -267,7 +274,7 @@ class DemoQuery implements PromiseLike<unknown> {
   abortSignal() {
     return this;
   }
-  returns() {
+  overrideTypes() {
     return this;
   }
   throwOnError() {
@@ -299,6 +306,7 @@ class DemoQuery implements PromiseLike<unknown> {
         user_id: DEMO_USER_ID,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
+        ...DEFAULTS[this.table],
         ...row,
       }));
       // upsert com onConflict: substitui a linha que tem as mesmas chaves.
@@ -371,7 +379,7 @@ const DEMO_USER = {
   aud: 'authenticated',
   role: 'authenticated',
   app_metadata: {},
-  user_metadata: { full_name: 'Bruno' },
+  user_metadata: { full_name: 'Marina' },
   created_at: '2026-01-01T00:00:00Z',
 };
 const DEMO_SESSION = {
@@ -413,24 +421,7 @@ export function demoClient(): SupabaseClient {
       onAuthStateChange: () => ({
         data: { subscription: { unsubscribe() {} } },
       }),
-      signInWithPassword: async () => {
-        if (typeof document !== 'undefined') startDemoSession();
-        return {
-          data: { user: DEMO_USER, session: DEMO_SESSION },
-          error: null,
-        };
-      },
-      signUp: async () => {
-        if (typeof document !== 'undefined') startDemoSession();
-        return {
-          data: { user: DEMO_USER, session: DEMO_SESSION },
-          error: null,
-        };
-      },
-      signOut: async () => {
-        if (typeof document !== 'undefined') endDemoSession();
-        return { error: null };
-      },
+      signOut: async () => ({ error: null }),
     },
     channel: () => {
       const channel = {

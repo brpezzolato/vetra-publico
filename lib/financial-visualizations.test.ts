@@ -23,7 +23,6 @@ const entry = (
   // Meio-dia em São Paulo, para o dia nunca escorregar pelo fuso.
   occurred_at: `${day}T12:00:00-03:00`,
   source: 'manual',
-  external_id: null,
   created_at: `${day}T12:00:00-03:00`,
   updated_at: `${day}T12:00:00-03:00`,
   ...overrides,
@@ -183,19 +182,15 @@ describe('as categorias', () => {
 });
 
 describe('de quem era o dinheiro', () => {
-  it('separa o benefício e o que outra pessoa pagou do que saiu do bolso', () => {
+  it('separa o que outra pessoa pagou do que saiu do bolso', () => {
     const result = buildFinancialVisualizations(
       [
         entry('100', '2026-09-02', { account: 'Nubank Mastercard Gold' }),
-        entry('40', '2026-09-03', { account: 'Flash' }),
         entry('25', '2026-09-04', { account: OTHER_PAYER_ACCOUNT }),
       ],
       { now: at('2026-09-10') },
     );
-    expect(result.payers).toEqual({ own: 100, benefit: 40, otherPayer: 25 });
-    expect(result.accounts.find((item) => item.name === 'Flash')?.method).toBe(
-      'flash',
-    );
+    expect(result.payers).toEqual({ own: 100, otherPayer: 25 });
   });
 });
 

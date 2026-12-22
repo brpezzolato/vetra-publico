@@ -3,10 +3,12 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
-import { ChevronRight, CreditCard } from 'lucide-react';
+import { CreditCard } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import Link from '@/components/navigation-link';
+import { InvoicePayment } from '@/components/invoice-payment';
+import { InvoiceOverview } from '@/components/invoice-overview';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,7 +16,6 @@ import {
   ownBalance,
   type CardBill,
   type CardInvoicePayment,
-  type CreditCardInvoices,
 } from '@/lib/card-invoices';
 import { type CardCycle } from '@/lib/expense-insights';
 import type { FinancialEntry } from '@/lib/financial-tracker';
@@ -23,10 +24,6 @@ import { Private } from '@/components/private-value';
 import { money } from '@/lib/money';
 import {
   dayMonth,
-  invoiceAccent,
-  invoiceTextAccent,
-  shownAmount,
-  byDue,
   type CardLimit,
   LimitBar,
   InvoiceHero,
@@ -39,17 +36,16 @@ import {
 // Faturas em blocos: painel (valor, datas, limite), histórico em barras que
 // trocam a fatura, resumo e destaques, categorias e compras por dia.
 
-export function PendingCardPanel({
+/** Cartão com limite e sem fatura: o que a tela dele mostra. */
+function PendingCardPanel({
   card,
   limit,
-  onOpen,
 }: {
   card: PaymentCard;
   limit?: CardLimit;
-  onOpen?: (account: string) => void;
 }) {
-  const body = (
-    <>
+  return (
+    <section className="mb-8 grid gap-4 rounded-3xl border bg-card p-5 md:p-6">
       <span className="flex items-center gap-3">
         <PaymentCardIcon bankId={card.bank_id} />
         <span className="min-w-0 flex-1">
@@ -60,149 +56,18 @@ export function PendingCardPanel({
             Sem fatura ainda
           </span>
         </span>
-        {onOpen && <ChevronRight className="size-4 text-muted-foreground" />}
       </span>
       <span className="text-xs leading-relaxed text-muted-foreground">
-        O banco ainda não fechou nenhuma fatura deste cartão. Quando fechar, o
-        vencimento, as compras e o valor aparecem aqui sozinhos.
+        As compras que você lançar neste cartão formam a fatura aqui.
       </span>
       <LimitBar limit={limit} bankId={card.bank_id} />
-    </>
-  );
-  return onOpen ? (
-    <button
-      type="button"
-      onClick={() => onOpen(card.account)}
-      className="grid gap-4 rounded-3xl border bg-card p-5 text-left transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-foreground"
-    >
-      {body}
-    </button>
-  ) : (
-    <section className="mb-8 grid gap-4 rounded-3xl border bg-card p-5 md:p-6">
-      {body}
     </section>
   );
 }
 
 /**
- * "Todas": por cartão, a fatura e o limite disponível lado a lado (opção 3
- * da terceira rodada, escolhida pelo Bruno em 26/10/2026) e a barra do
- * limite em uso embaixo.
- */
-function ConsolidatedInvoices({
-  cards,
-  pending,
-  limits,
-  onOpen,
-}: {
-  cards: CreditCardInvoices[];
-  pending: PaymentCard[];
-  limits: CardLimit[];
-  onOpen: (account: string) => void;
-}) {
-  // Sempre da maior fatura atual para a menor (pedido do Bruno, 09/11/2026).
-  const sorted = [...cards].sort((a, b) =>
-    new Decimal(b.current.balance).comparedTo(a.current.balance),
-  );
-  return (
-    <div className="grid gap-3 md:grid-cols-2">
-      {sorted.map(({ card, current, invoices }) => {
-        const next = byDue(invoices).find((item) => item.due > current.due);
-        const limit = limits.find((item) => item.account === card.account);
-        const total =
-          limit?.credit_limit != null ? new Decimal(limit.credit_limit) : null;
-        const available = new Decimal(limit?.available_limit ?? 0);
-        const used =
-          total && total.gt(0)
-            ? Decimal.max(
-                0,
-                Decimal.min(100, total.minus(available).div(total).times(100)),
-              ).toNumber()
-            : null;
-        return (
-          <button
-            key={card.account}
-            type="button"
-            onClick={() => onOpen(card.account)}
-            className="grid gap-4 rounded-3xl border bg-card p-4 text-left transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-foreground"
-          >
-            <span className="flex items-center gap-3">
-              <PaymentCardIcon bankId={card.bank_id} />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                {card.account}
-              </span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-            </span>
-            <span className="grid grid-cols-2 gap-3">
-              <span className="min-w-0 rounded-2xl bg-muted/60 p-3">
-                <span className="block text-[11px] text-muted-foreground">
-                  Fatura · vence {dayMonth(current.due)}
-                </span>
-                <span
-                  className="mt-1 block truncate text-xl font-semibold tracking-tight tabular-nums"
-                  style={{ color: invoiceTextAccent(card.bank_id) }}
-                >
-                  <Private>{money(current.balance)}</Private>
-                </span>
-                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
-                  {next ? (
-                    <>
-                      Próxima <Private>{money(shownAmount(next))}</Private>
-                    </>
-                  ) : (
-                    'Sem próxima'
-                  )}
-                </span>
-              </span>
-              <span className="min-w-0 rounded-2xl bg-muted/60 p-3">
-                <span className="block text-[11px] text-muted-foreground">
-                  Limite disponível
-                </span>
-                {used !== null && total ? (
-                  <>
-                    <span className="mt-1 block truncate text-xl font-semibold tracking-tight tabular-nums">
-                      <Private>{money(available)}</Private>
-                    </span>
-                    <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
-                      de <Private>{money(total)}</Private>
-                    </span>
-                  </>
-                ) : (
-                  <span className="mt-1 block text-sm text-muted-foreground">
-                    Sem informação
-                  </span>
-                )}
-              </span>
-            </span>
-            {used !== null && (
-              <span className="block h-1.5 overflow-hidden rounded-full bg-foreground/10">
-                <span
-                  className="block h-full rounded-full"
-                  style={{
-                    width: `${used}%`,
-                    background: invoiceAccent(card.bank_id),
-                  }}
-                />
-              </span>
-            )}
-          </button>
-        );
-      })}
-      {pending.map((card) => (
-        <PendingCardPanel
-          key={card.account}
-          card={card}
-          limit={limits.find((item) => item.account === card.account)}
-          onOpen={onOpen}
-        />
-      ))}
-    </div>
-  );
-}
-
-/**
- * Cartões das faturas na ordem da tela: bancos em ordem fixa e, no mesmo
- * banco, o mais usado primeiro. `pending`: cartão com limite e sem fatura.
+ * Cartões das faturas na ordem da tela: por banco, na ordem do mais
+ * usado, com os do mesmo banco juntos. `pending`: cartão com limite e sem fatura.
  */
 export function useInvoiceCards({
   entries,
@@ -219,21 +84,16 @@ export function useInvoiceCards({
   bills: CardBill[];
   limits: CardLimit[];
 }) {
-  const sortedCards = useMemo(
-    () =>
-      sortPaymentCardsByUsage(
-        cards,
-        entries.map((entry) => entry.account),
-      )
-        .map((card, index) => ({ card, index }))
-        .sort(
-          (a, b) =>
-            bankRank(a.card.bank_id) - bankRank(b.card.bank_id) ||
-            a.index - b.index,
-        )
-        .map(({ card }) => card),
-    [cards, entries],
-  );
+  const sortedCards = useMemo(() => {
+    const byUsage = sortPaymentCardsByUsage(
+      cards,
+      entries.map((entry) => entry.account),
+    );
+    const banks = [...new Set(byUsage.map((card) => card.bank_id))];
+    return banks.flatMap((bank) =>
+      byUsage.filter((card) => card.bank_id === bank),
+    );
+  }, [cards, entries]);
   const invoiceCards = useMemo(
     () =>
       buildCreditCardInvoices(
@@ -259,24 +119,12 @@ export function useInvoiceCards({
   return { invoiceCards, pendingCards };
 }
 
-/** A ordem dos bancos nas faturas; os que não estão aqui vêm depois. */
-const BANK_ORDER: PaymentCard['bank_id'][] = [
-  'nubank',
-  'itau',
-  'picpay',
-  'mercado-pago',
-  'santander',
-];
-const bankRank = (bank: PaymentCard['bank_id']) => {
-  const index = BANK_ORDER.indexOf(bank);
-  return index === -1 ? BANK_ORDER.length : index;
-};
-
 export function InvoiceCenter({
   entries,
   cards,
   cycles,
   payments,
+  accounts = [],
   bills = [],
   limits = [],
   initialAccount = 'all',
@@ -286,6 +134,8 @@ export function InvoiceCenter({
   cards: PaymentCard[];
   cycles: CardCycle[];
   payments: CardInvoicePayment[];
+  /** Contas de onde sai o pagamento. */
+  accounts?: PaymentCard[];
   bills?: CardBill[];
   limits?: CardLimit[];
   /** O cartão que a página abre escolhido; "all" é a visão de todas. */
@@ -338,7 +188,7 @@ export function InvoiceCenter({
     <main className="min-h-dvh overflow-x-clip bg-background pb-[max(2rem,env(safe-area-inset-bottom))]">
       <AppHeader onRefresh={() => router.refresh()} />
       <div className="app-container min-w-0 max-w-3xl py-6 md:py-9">
-        {/* Sem a fileira de bancos (pedido do Bruno, 26/10/2026): com um
+        {/* Sem a fileira de bancos: com um
             cartão aberto, voltar leva à lista; aberto de fora, volta à
             página de onde veio. */}
         <NavigationBackButton
@@ -366,31 +216,30 @@ export function InvoiceCenter({
               />
             ) : !active || !invoice ? (
               <>
-                <section className="mb-6">
-                  <p className="text-xs uppercase tracking-[.14em] text-muted-foreground">
+                <section className="mb-7">
+                  <p className="text-[0.9375rem] text-muted-foreground">
                     Faturas atuais
                   </p>
-                  <h1 className="mt-2 text-4xl font-semibold tracking-tight tabular-nums md:text-5xl">
-                    <Private>{money(openTotal)}</Private>
+                  {/* O que conta nas contas em destaque; o total cobrado,
+                      com o que está fora delas, embaixo. */}
+                  <h1 className="mt-0.5 text-[2.5rem] leading-tight font-semibold tracking-tight tabular-nums">
+                    <Private>{money(countedOpenTotal)}</Private>
                   </h1>
-                  {!countedOpenTotal.eq(openTotal) && (
-                    <p className="mt-1.5 text-sm text-muted-foreground">
-                      <span className="font-medium text-foreground tabular-nums">
-                        <Private>{money(countedOpenTotal)}</Private>
-                      </span>{' '}
-                      nas contas, sem o que está fora delas
+                  {nextDue && (
+                    <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">
+                      Próximo vencimento {dayMonth(nextDue)}
                     </p>
                   )}
-                  {nextDue && (
-                    <p className="mt-0.5 text-sm text-muted-foreground">
-                      {invoiceCards.length + pendingCards.length === 1
-                        ? '1 cartão'
-                        : `${invoiceCards.length + pendingCards.length} cartões`}{' '}
-                      · próximo vencimento {dayMonth(nextDue)}
+                  {!countedOpenTotal.eq(openTotal) && (
+                    <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">
+                      <span className="font-medium text-foreground tabular-nums">
+                        <Private>{money(openTotal)}</Private>
+                      </span>{' '}
+                      no total, com o que está fora das contas
                     </p>
                   )}
                 </section>
-                <ConsolidatedInvoices
+                <InvoiceOverview
                   cards={invoiceCards}
                   pending={pendingCards}
                   limits={limits}
@@ -404,6 +253,11 @@ export function InvoiceCenter({
                   invoices={active.invoices}
                   card={active.card}
                   limit={limit}
+                />
+                <InvoicePayment
+                  invoice={invoice}
+                  accounts={accounts}
+                  onChanged={() => router.refresh()}
                 />
                 <InvoiceHistory
                   invoice={invoice}
@@ -433,10 +287,18 @@ export function InvoiceCenter({
             <div>
               <CreditCard className="mx-auto size-8 text-muted-foreground" />
               <h2 className="mt-4 font-semibold">
-                Configure seus cartões de crédito
+                Nenhum cartão de crédito ainda
               </h2>
-              <Button className="mt-5" render={<Link href="/configuracoes" />}>
-                Abrir configurações
+              <p className="mx-auto mt-2 max-w-xs text-sm text-muted-foreground">
+                Adicione um cartão com o dia do vencimento e as compras viram
+                fatura.
+              </p>
+              <Button
+                variant="glass"
+                className="mt-5"
+                render={<Link href="/configuracoes?secao=bancos" />}
+              >
+                Adicionar cartão
               </Button>
             </div>
           </section>

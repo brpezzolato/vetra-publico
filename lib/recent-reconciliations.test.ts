@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bankPolicy, type BankName, type PiggyBank } from './domain';
+import type { BankName, PiggyBank } from './domain';
+import { bankPolicy } from './testing/bank-policies';
 import { calculate, parseDate } from './finance';
 
 const rates = [
@@ -28,6 +29,7 @@ const vault = (bankName: BankName): PiggyBank => {
     cdi_percentage: policy.cdi,
     tax_rule: policy.taxRule,
     iof_rule: policy.iofRule,
+    iof_exempt: policy.iofExempt,
     accrues_on_deposit_day: policy.accruesOnDepositDay,
     rate_limit: policy.limit,
     excess_rate: policy.excess,

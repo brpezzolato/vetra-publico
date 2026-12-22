@@ -1,5 +1,6 @@
 'use client';
 
+import { dateFormat } from '@/lib/intl-cache';
 import { useMemo, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -18,7 +19,6 @@ import { Switch } from '@/components/ui/switch';
 import { buildCreditCardInvoices, ownBalance } from '@/lib/card-invoices';
 import type { CardInvoiceInputs } from '@/lib/card-invoices-query';
 import { bankLogo } from '@/lib/domain';
-import type { FlashWalletBalance } from '@/lib/flash-balances-query';
 import { calculatePortfolio } from '@/lib/portfolio';
 import { useAccountPreference } from '@/lib/use-account-preference';
 import { useVaultData } from '@/lib/use-vault-data';
@@ -26,14 +26,14 @@ import { cn } from '@/lib/utils';
 import { money } from '@/lib/money';
 
 // Cofrinho × faturas: o saldo de um cofrinho (ou de todos), mais um aporte
-// que o Bruno informa, contra o que falta pagar nas faturas dos cartões. As
+// informado na tela, contra o que falta pagar nas faturas dos cartões. As
 // faturas são as mesmas de /faturas, já sem as compras "fora das contas".
 
 const ALL = 'all';
 const QUICK = [100, 500, 1000];
 
 const dayMonth = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     day: '2-digit',
     month: 'short',
     timeZone: 'UTC',
@@ -47,12 +47,9 @@ const owed = ownBalance;
 
 export function VaultCoverage({
   inputs,
-  benefits = [],
   initialError,
 }: {
   inputs: CardInvoiceInputs | null;
-  /** Saldos das carteiras da Flash (lib/flash-balances-query.ts). */
-  benefits?: FlashWalletBalance[];
   initialError: string;
 }) {
   const router = useRouter();
@@ -64,18 +61,17 @@ export function VaultCoverage({
     loaded,
     save,
   } = useAccountPreference<{
+    /** Formato antigo: um cofrinho só. */
     vault?: string;
     deposit?: string;
-    /** Somar os saldos dos benefícios; desligado por padrão. */
-    benefits?: boolean;
+    /**
+     * Cofrinhos somados (dá para marcar mais de um). Vazio =
+     * todos. Substitui `vault`, que ainda é lido para quem já tinha escolhido.
+     */
+    vaults?: string[];
   }>('coverage');
-  const benefitsTotal = benefits.reduce(
-    (sum, wallet) => sum.plus(Decimal.max(wallet.balance, 0)),
-    new Decimal(0),
-  );
-  const withBenefits = prefs?.benefits === true && benefitsTotal.gt(0);
-  const extra = withBenefits ? benefitsTotal : new Decimal(0);
-  const vaultId = prefs?.vault ?? ALL;
+  const storedIds =
+    prefs?.vaults ?? (prefs?.vault && prefs.vault !== ALL ? [prefs.vault] : []);
   const deposit = /^\d+(\.\d{1,2})?$/.test(prefs?.deposit ?? '')
     ? new Decimal(prefs!.deposit!)
     : new Decimal(0);
@@ -84,11 +80,21 @@ export function VaultCoverage({
     () => calculatePortfolio(banks, rates),
     [banks, rates],
   );
-  const vault = portfolio.results.find(({ bank }) => bank.id === vaultId);
-  // Guardado mas arquivado (ou ainda carregando): conta como "Todos".
-  const activeId = vault ? vaultId : ALL;
-  const saved = vault ? vault.result.netBalance : portfolio.netBalance;
-  const vaultName = vault ? vault.bank.name : 'Todos os cofrinhos';
+  // Marcados que ainda existem; arquivado (ou carregando) não conta, e sem
+  // nenhum vale "Todos".
+  const picked = portfolio.results.filter(({ bank }) =>
+    storedIds.includes(bank.id),
+  );
+  const isAll = picked.length === 0;
+  const saved = isAll
+    ? portfolio.netBalance
+    : picked.reduce(
+        (sum, { result }) => sum.plus(result.netBalance),
+        new Decimal(0),
+      );
+  const vaultName = isAll
+    ? 'Todos os cofrinhos'
+    : picked.map(({ bank }) => bank.name).join(' + ');
 
   // Por cartão: a fatura atual e as seguintes ainda em aberto.
   const rows = useMemo(() => {
@@ -125,8 +131,8 @@ export function VaultCoverage({
       sum.plus(Decimal.max(invoice.balance, 0).minus(owed(invoice))),
     new Decimal(0),
   );
-  const before = saved.plus(extra).minus(invoicesTotal);
-  const available = saved.plus(extra).plus(deposit);
+  const before = saved.minus(invoicesTotal);
+  const available = saved.plus(deposit);
   const result = available.minus(invoicesTotal);
   const covers = result.gte(0);
   const coverage = invoicesTotal.gt(0)
@@ -134,7 +140,23 @@ export function VaultCoverage({
     : new Decimal(1);
   const missing = Decimal.max(before.negated(), 0);
 
-  const chooseVault = (id: string) => save({ ...prefs, vault: id });
+  // "Todos" limpa; cada cofrinho entra ou sai da soma.
+  const chooseVault = (id: string) => {
+    const current = picked.map(({ bank }) => bank.id);
+    const next =
+      id === ALL
+        ? []
+        : current.includes(id)
+          ? current.filter((item) => item !== id)
+          : [...current, id];
+    save({
+      ...prefs,
+      vault: undefined,
+      vaults: next.length ? next : undefined,
+    });
+  };
+  const isOn = (id: string) =>
+    id === ALL ? isAll : picked.some(({ bank }) => bank.id === id);
   const setAmount = (value: Decimal) =>
     save({ ...prefs, deposit: value.gt(0) ? value.toFixed(2) : undefined });
   const typed = deposit.gt(0) ? money(deposit) : '';
@@ -172,7 +194,8 @@ export function VaultCoverage({
           </h1>
         </div>
 
-        {/* Cofrinho escolhido (chips com vidro, como em Faturas). */}
+        {/* Cofrinhos somados (chips com vidro, como em Faturas): cada toque
+            marca ou desmarca; "Todos" volta para todos. */}
         <ScrollArea orientation="horizontal" className="scroll-bleed mb-6">
           <div className="flex gap-2 py-1">
             {chips.map((chip) => (
@@ -180,8 +203,8 @@ export function VaultCoverage({
                 key={chip.id}
                 type="button"
                 size="sm"
-                variant={activeId === chip.id ? 'glass' : 'glass-quiet'}
-                aria-pressed={activeId === chip.id}
+                variant={isOn(chip.id) ? 'glass' : 'glass-quiet'}
+                aria-pressed={isOn(chip.id)}
                 className="h-9 shrink-0 gap-2 rounded-full px-4"
                 onClick={() => chooseVault(chip.id)}
               >
@@ -259,19 +282,28 @@ export function VaultCoverage({
 
                 {/* A conta, linha a linha. */}
                 <dl className="mt-5 grid gap-2 border-t pt-4 text-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="min-w-0 truncate text-muted-foreground">
-                      {vaultName}
-                    </dt>
-                    <dd className="shrink-0 tabular-nums">
-                      <Private>{money(saved)}</Private>
-                    </dd>
-                  </div>
-                  {withBenefits && (
+                  {picked.length >= 2 ? (
+                    // Um por linha, para conferir a soma.
+                    picked.map(({ bank, result: vaultResult }) => (
+                      <div
+                        key={bank.id}
+                        className="flex items-center justify-between gap-3"
+                      >
+                        <dt className="min-w-0 truncate text-muted-foreground">
+                          {bank.name}
+                        </dt>
+                        <dd className="shrink-0 tabular-nums">
+                          <Private>{money(vaultResult.netBalance)}</Private>
+                        </dd>
+                      </div>
+                    ))
+                  ) : (
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Benefícios</dt>
-                      <dd className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-300">
-                        + <Private>{money(benefitsTotal)}</Private>
+                      <dt className="min-w-0 truncate text-muted-foreground">
+                        {vaultName}
+                      </dt>
+                      <dd className="shrink-0 tabular-nums">
+                        <Private>{money(saved)}</Private>
                       </dd>
                     </div>
                   )}
@@ -300,23 +332,6 @@ export function VaultCoverage({
                     </dd>
                   </div>
                 </dl>
-                {benefitsTotal.gt(0) && (
-                  <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-background/60 px-3 py-2.5">
-                    <Label
-                      htmlFor="coverage-benefits"
-                      className="text-sm font-normal"
-                    >
-                      Somar os saldos dos benefícios
-                    </Label>
-                    <Switch
-                      id="coverage-benefits"
-                      checked={withBenefits}
-                      onCheckedChange={(checked) =>
-                        save({ ...prefs, benefits: checked || undefined })
-                      }
-                    />
-                  </div>
-                )}
                 {excludedTotal.gt(0) && (
                   <p className="mt-3 text-xs text-muted-foreground">
                     As faturas já estão sem{' '}

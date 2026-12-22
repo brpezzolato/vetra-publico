@@ -1,6 +1,7 @@
+import { numberFormat } from '@/lib/intl-cache';
 import Decimal from 'decimal.js';
 
-const BRL = new Intl.NumberFormat('pt-BR', {
+const BRL = numberFormat('pt-BR', {
   style: 'currency',
   currency: 'BRL',
 });

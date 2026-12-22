@@ -1,8 +1,9 @@
+import { dateFormat } from '@/lib/intl-cache';
 import {
-  Landmark,
+  CreditCard,
   PiggyBank,
   ReceiptText,
-  TriangleAlert,
+  Repeat2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -11,11 +12,11 @@ import {
 
 export type Notice = {
   id: string;
-  kind: 'expense' | 'earning' | 'integration';
+  kind: 'expense' | 'earning' | 'reminder';
   title: string;
   body: string;
   href: string;
-  /** De onde veio (`financial_entries:<id>`, `pluggy-cron:…`). */
+  /** De onde veio (`financial_entries:<id>`, `invoice:…`). */
   event_key?: string;
   created_at: string;
   read_at: string | null;
@@ -28,13 +29,12 @@ export const NOTICE_DESTINATIONS = new Set([
   '/financeiro',
   '/cofrinhos',
   '/configuracoes',
-  '/conexoes',
   '/faturas',
+  '/assinaturas',
 ]);
 
 /** Para onde o toque leva: a compra abre o detalhe dela em Lançamentos; o
-    resto vai à tela do aviso. `null` = não abre nada. Vale para o sininho,
-    a central e o aviso no celular (app/api/push/dispatch). */
+    resto vai à tela do aviso. `null` = não abre nada. */
 export function noticeTarget(
   notice: Pick<Notice, 'href' | 'event_key'>,
 ): string | null {
@@ -48,17 +48,16 @@ export function noticeTarget(
 export function noticeIcon(notice: Pick<Notice, 'kind' | 'href'>): LucideIcon {
   if (notice.kind === 'expense') return ReceiptText;
   if (notice.kind === 'earning') return PiggyBank;
-  // Avisos dos bancos: rodada concluída (tela inicial) e conexão (Conexões).
-  if (notice.href === '/conexoes' || notice.href === '/') return Landmark;
-  return TriangleAlert;
+  // Lembretes: assinatura a cobrar e fatura a vencer.
+  return notice.href === '/assinaturas' ? Repeat2 : CreditCard;
 }
 
-const day = new Intl.DateTimeFormat('pt-BR', {
+const day = dateFormat('pt-BR', {
   day: '2-digit',
   month: 'short',
   timeZone: 'America/Sao_Paulo',
 });
-const time = new Intl.DateTimeFormat('pt-BR', {
+const time = dateFormat('pt-BR', {
   hour: '2-digit',
   minute: '2-digit',
   timeZone: 'America/Sao_Paulo',
@@ -68,4 +67,9 @@ const time = new Intl.DateTimeFormat('pt-BR', {
 export function noticeWhen(iso: string) {
   const date = new Date(iso);
   return `${day.format(date)}, ${time.format(date)}`;
+}
+
+/** Só a hora ("10:19"), para listas já separadas por dia. */
+export function noticeTime(iso: string) {
+  return time.format(new Date(iso));
 }

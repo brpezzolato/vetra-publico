@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import { mergePublishedRates, normalizeBcbRates } from './cdi';
-import {
-  bankPolicy,
-  type BankName,
-  type PiggyBank,
-  type TransactionKind,
-} from './domain';
+import { type BankName, type PiggyBank, type TransactionKind } from './domain';
+import { bankPolicy } from './testing/bank-policies';
 import {
   calculate as calculateEngine,
   earningCreditDate,
@@ -131,6 +127,7 @@ function bank(bankName: BankName, amount: number): PiggyBank {
     cdi_percentage: policy.cdi,
     tax_rule: policy.taxRule,
     iof_rule: policy.iofRule,
+    iof_exempt: policy.iofExempt,
     accrues_on_deposit_day: policy.accruesOnDepositDay,
     rate_limit: policy.limit,
     excess_rate: policy.excess,

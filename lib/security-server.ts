@@ -37,7 +37,7 @@ export async function securitySession(requireUnlocked = true) {
 
 export async function acquireBudget(
   subject: string,
-  scope: 'ai' | 'security' = 'ai',
+  scope: 'security' = 'security',
 ) {
   const admin = securityAdmin();
   const { data, error } = await admin.rpc('vetra_acquire_budget', {

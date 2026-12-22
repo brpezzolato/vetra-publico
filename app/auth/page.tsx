@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -20,7 +22,7 @@ function authError(message: string) {
   if (text.includes('already registered') || text.includes('already exists'))
     return 'Já existe uma conta com esse e-mail. Entre com ela.';
   if (text.includes('password should be at least'))
-    return 'A senha precisa de pelo menos 6 caracteres.';
+    return 'A senha precisa de pelo menos 8 caracteres.';
   if (text.includes('rate limit') || text.includes('too many'))
     return 'Muitas tentativas seguidas. Espere um pouco e tente de novo.';
   if (text.includes('network') || text.includes('fetch'))
@@ -29,13 +31,25 @@ function authError(message: string) {
 }
 
 export default function AuthPage() {
-  // Protótipo: já vem preenchido e aceita qualquer e-mail e senha.
-  const [email, setEmail] = useState('voce@vetra.app');
-  const [password, setPassword] = useState('vetra-demo');
+  const router = useRouter();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  // Chegou pelo link de confirmação do e-mail: a sessão já veio nele.
+  useEffect(() => {
+    let alive = true;
+    void createClient()
+      .auth.getSession()
+      .then(({ data }) => {
+        if (alive && data.session) router.replace('/');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [router]);
   async function submit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
@@ -44,12 +58,19 @@ export default function AuthPage() {
     const result =
       mode === 'login'
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password });
+        : await supabase.auth.signUp({
+            email,
+            password,
+            options: { emailRedirectTo: `${window.location.origin}/auth` },
+          });
     setLoading(false);
     if (result.error) return setMessage(authError(result.error.message));
     if (mode === 'signup' && !result.data.session)
-      return setMessage('Conta criada. Confirme o e-mail e depois entre.');
-    window.location.replace('/');
+      return setMessage(
+        'Falta confirmar: abra o link que chegou no seu e-mail e depois entre.',
+      );
+    router.replace('/');
+    router.refresh();
   }
   return (
     <main className="relative flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
@@ -121,7 +142,7 @@ export default function AuthPage() {
                 autoComplete={
                   mode === 'login' ? 'current-password' : 'new-password'
                 }
-                minLength={6}
+                minLength={mode === 'signup' ? 8 : 6}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -142,6 +163,26 @@ export default function AuthPage() {
               </Button>
             </div>
           </div>
+          {mode === 'login' ? (
+            <Link
+              href="/auth/nova-senha"
+              className="-mt-1 justify-self-start text-[13px] text-muted-foreground underline-offset-4 hover:underline"
+            >
+              Esqueci a senha
+            </Link>
+          ) : (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Ao criar a conta, você aceita os{' '}
+              <Link href="/termos" className="text-foreground underline">
+                Termos de uso
+              </Link>{' '}
+              e a{' '}
+              <Link href="/privacidade" className="text-foreground underline">
+                Política de privacidade
+              </Link>
+              .
+            </p>
+          )}
           {message && (
             <p role="alert" className="rounded-2xl bg-muted p-3 text-sm">
               {message}
@@ -155,10 +196,6 @@ export default function AuthPage() {
             {loading ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}
           </Button>
         </form>
-        <p className="mt-4 rounded-2xl bg-muted/60 px-4 py-3 text-center text-xs leading-relaxed text-muted-foreground">
-          Protótipo com dados fictícios: qualquer e-mail e senha entram. Nada é
-          salvo nem enviado.
-        </p>
         <p className="mt-3.5 text-center text-sm text-muted-foreground">
           {mode === 'login' ? 'Ainda não tem conta?' : 'Já tem uma conta?'}{' '}
           <button

@@ -8,10 +8,24 @@ export function mergePublishedRates(
   // A short-window fallback must not erase the existing historical series.
   const merged = new Map(cached.map((entry) => [entry.date, entry.rate]));
   for (const entry of incoming) merged.set(entry.date, entry.rate);
-  return [...merged]
+  const next = [...merged]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, rate]) => ({ date, rate }));
+  // A mesma série devolve o mesmo array: o motor dos cofrinhos guarda o
+  // resultado pela identidade dela, e cada tela que abria trazia um array
+  // novo e recalculava tudo (~0,8 s num celular lento, 18/12/2026).
+  if (
+    lastMerged &&
+    lastMerged.length === next.length &&
+    lastMerged.every(
+      (entry, i) => entry.date === next[i].date && entry.rate === next[i].rate,
+    )
+  )
+    return lastMerged;
+  lastMerged = next;
+  return next;
 }
+let lastMerged: DailyRate[] | null = null;
 
 export type BcbRate = { data: string; valor: string };
 

@@ -1,13 +1,15 @@
 'use client';
 
+import { sessionUser } from '@/lib/supabase/session-user';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import Image from 'next/image';
 import Decimal from 'decimal.js';
 import Link from '@/components/navigation-link';
 import { Private } from '@/components/private-value';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SlidersHorizontal } from 'lucide-react';
+import { Plus, SlidersHorizontal } from 'lucide-react';
+import { AddBankDialog } from '@/components/bank-dialogs';
+import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { BlueDaysCounter } from '@/components/streak-badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -31,28 +33,35 @@ import {
   daysInTheBlue,
   type AllowanceDay,
 } from '@/lib/daily-allowance';
+import { subscriptionsForRoom } from '@/lib/safe-to-spend';
 import { barColour } from '@/lib/bank-colors';
-import { cardBankName, suggestedCardBank } from '@/lib/payment-cards';
-import { BANK_FOLLOW_UPS, subscribeManualRefresh } from '@/lib/manual-refresh';
+import type { BankId } from '@/lib/banks';
+import type { PaymentCard } from '@/lib/payment-cards';
+import { subscribeManualRefresh } from '@/lib/manual-refresh';
 import { cn } from '@/lib/utils';
 import { money } from '@/lib/money';
 
-/* Saldos das contas correntes (Pluggy, /api/pluggy/balances). Sem conta
-   ligada ou com a Pluggy fora, não aparece. */
+/* "Ainda dá para gastar": saldos das contas e limites dos cartões que a pessoa
+   cadastrou (/api/finance/balances). Sem nenhum banco, o convite para
+   adicionar o primeiro. */
 
 type Account = {
-  bank: 'nubank' | 'itau' | 'picpay' | 'mercado-pago' | 'santander';
+  /** Nome que a pessoa deu à conta. */
+  key: string;
+  bank: BankId;
   balance: number;
 };
 
-/** Limite escolhido no app do banco e quanto dele está livre. */
-type CardLimit = { key: string; limit: number; available: number };
+/** Limite informado e quanto dele está livre. */
+type CardLimit = {
+  key: string;
+  bank: BankId;
+  limit: number;
+  available: number;
+};
 
 /** Saldo ou limite tirado da conta da barra. */
 type Exclusion = { kind: 'account' | 'card'; key: string };
-
-/** Carteira da Flash e o saldo atual. */
-type Benefit = { key: string; label: string; balance: number };
 
 /** O que o "Posso gastar hoje?" precisa além da barra (lib/safe-to-spend). */
 type Plan = {
@@ -61,37 +70,25 @@ type Plan = {
   spentByDay: Record<string, string>;
   /** Os valores do dia já guardados (`daily_allowances`). */
   allowances: AllowanceDay[];
-  /**
-   * Gasto no cartão já refletido no limite, compra ainda não chegou (já em
-   * `spentByDay`; lib/unidentified-spend.ts).
-   */
-  unidentified?: { day: string; account: string; amount: string }[];
 };
 
-type Balances = {
+export type Balances = {
   accounts: Account[];
   cards: CardLimit[];
-  benefits: Benefit[];
+  /** Quantos bancos e cartões existem, mesmo sem saldo nem limite. */
+  registered: number;
   excluded: Exclusion[];
   plan: Plan | null;
 };
 
-const BANKS: Record<Account['bank'], { name: string; logo: string }> = {
-  nubank: { name: 'Nubank', logo: '/logos/nubank-ui.webp' },
-  itau: { name: 'Itaú', logo: '/logos/itau-app.webp' },
-  picpay: { name: 'PicPay', logo: '/logos/picpay-ui.webp' },
-  'mercado-pago': { name: 'Mercado Pago', logo: '/logos/mercado-pago-ui.webp' },
-  santander: { name: 'Santander', logo: '/logos/santander-ui.webp' },
-};
-
-async function fetchBalances(): Promise<Balances> {
-  const response = await fetch('/api/pluggy/balances', { cache: 'no-store' });
+export async function fetchBalances(): Promise<Balances> {
+  const response = await fetch('/api/finance/balances', { cache: 'no-store' });
   if (!response.ok) throw new Error('saldos indisponíveis');
   const body = (await response.json()) as Partial<Balances>;
   return {
     accounts: body.accounts ?? [],
     cards: body.cards ?? [],
-    benefits: body.benefits ?? [],
+    registered: body.registered ?? 0,
     excluded: body.excluded ?? [],
     plan: body.plan ?? null,
   };
@@ -104,7 +101,9 @@ const sameBalances = (a: Balances | null, b: Balances) =>
   a !== null && JSON.stringify(a) === JSON.stringify(b);
 
 export function AccountBalances() {
+  const [adding, setAdding] = useState<PaymentCard[] | null>(null);
   const [balances, setBalances] = useState<Balances | null>(() => lastBalances);
+  const [failed, setFailed] = useState(false);
   const accounts = balances?.accounts ?? null;
   const supabase = useMemo(() => createClient(), []);
 
@@ -116,23 +115,14 @@ export function AccountBalances() {
           if (!alive || sameBalances(lastBalances, next)) return;
           lastBalances = next;
           setBalances(next);
+          setFailed(false);
         })
-        // Falhou: fica o que já estava na tela. Só some se nunca houve nada.
+        // Falhou: fica o que já estava na tela; sem nada antes, some.
         .catch(() => {
-          if (alive && lastBalances === null)
-            setBalances({
-              accounts: [],
-              cards: [],
-              benefits: [],
-              excluded: [],
-              plan: null,
-            });
+          if (alive && lastBalances === null) setFailed(true);
         });
     void load();
-    // Reconfere por ~1 min: o banco pode atualizar a Pluggy depois.
-    const unsubscribe = subscribeManualRefresh(load, {
-      followUps: BANK_FOLLOW_UPS,
-    });
+    const unsubscribe = subscribeManualRefresh(load);
     return () => {
       alive = false;
       unsubscribe();
@@ -155,9 +145,7 @@ export function AccountBalances() {
     };
     lastBalances = next;
     setBalances(next);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await sessionUser(supabase);
     if (!user) return;
     await supabase
       .from('daily_allowances')
@@ -184,16 +172,18 @@ export function AccountBalances() {
     };
     lastBalances = next;
     setBalances(next);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await sessionUser(supabase);
     if (!user) return;
-    for (const item of changed)
-      await supabase
-        .from('daily_allowances')
-        .update({ allowance: item.allowance })
-        .eq('user_id', user.id)
-        .eq('day', item.day);
+    // Os dias em paralelo: a tela já mudou, isto só grava.
+    await Promise.all(
+      changed.map((item) =>
+        supabase
+          .from('daily_allowances')
+          .update({ allowance: item.allowance })
+          .eq('user_id', user.id)
+          .eq('day', item.day),
+      ),
+    );
   }
 
   /** Marca/desmarca na hora e grava; se falhar, desfaz. */
@@ -208,9 +198,7 @@ export function AccountBalances() {
     const next = { ...balances, excluded };
     lastBalances = next;
     setBalances(next);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await sessionUser(supabase);
     const { error } = !user
       ? { error: new Error('sem sessão') }
       : include
@@ -231,6 +219,24 @@ export function AccountBalances() {
     }
   }
 
+  /** Os nomes já usados evitam repetir ao cadastrar outro banco. */
+  async function openAdd() {
+    const { data } = await supabase.from('payment_cards').select('*');
+    setAdding((data ?? []) as PaymentCard[]);
+  }
+  const addDialog = adding && (
+    <AddBankDialog cards={adding} onClose={() => setAdding(null)} />
+  );
+
+  if (failed)
+    return (
+      <p
+        role="alert"
+        className="rounded-3xl border bg-card px-5 py-4 text-sm text-muted-foreground"
+      >
+        Não foi possível carregar os seus saldos. Puxe para atualizar.
+      </p>
+    );
   if (accounts === null)
     return (
       // Esqueleto com o mesmo desenho do cartão, para a home não pular.
@@ -270,7 +276,23 @@ export function AccountBalances() {
         </div>
       </div>
     );
-  if (!accounts.length) return null;
+  if (!balances?.registered)
+    return (
+      <section className="rounded-3xl border bg-card p-5 shadow-xs">
+        <h2 className="text-xl font-semibold tracking-tight">
+          Comece pelo seu banco
+        </h2>
+        <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
+          Informe o saldo da conta e, se tiver, o vencimento e o limite do
+          cartão. Depois é só lançar as compras.
+        </p>
+        <Button variant="glass" className="mt-4" onClick={() => void openAdd()}>
+          <Plus />
+          Adicionar banco
+        </Button>
+        {addDialog}
+      </section>
+    );
 
   // Pílulas dos bancos no ScrollArea, sem scroll-snap (fazia a home arrastar
   // de lado no iPhone).
@@ -280,33 +302,31 @@ export function AccountBalances() {
       className="scroll-bleed [--bleed:1.25rem] lg:mx-0"
     >
       <ul className="flex gap-2 py-0.5 lg:w-auto lg:flex-wrap lg:px-0">
-        {accounts.map((account, index) => {
-          const bank = BANKS[account.bank];
-          return (
-            <li key={`${account.bank}-${index}`} className="shrink-0">
-              {/* Cada saldo abre a página do banco. */}
-              <Link
-                href={`/bancos/${account.bank}`}
-                aria-label={`${bank.name}: abrir extrato`}
-                className="flex h-12 items-center gap-2.5 rounded-full border bg-card py-1.5 pr-4 pl-1.5 shadow-xs transition-[background-color,transform] hover:bg-muted/50 active:scale-[0.97]"
-              >
-                <span className="grid size-9 shrink-0 place-items-center rounded-full border bg-background">
-                  <Image
-                    src={bank.logo}
-                    alt=""
-                    width={20}
-                    height={20}
-                    unoptimized
-                    className="size-5 object-contain"
-                  />
-                </span>
-                <span className="text-base font-semibold tracking-tight tabular-nums">
-                  <Private>{money(account.balance)}</Private>
-                </span>
-              </Link>
-            </li>
-          );
-        })}
+        {accounts.map((account) => (
+          <li key={account.key} className="shrink-0">
+            {/* Cada saldo abre o extrato da conta. */}
+            <Link
+              href={`/bancos/${account.bank}?conta=${encodeURIComponent(account.key)}`}
+              aria-label={`${account.key}: abrir extrato`}
+              className="flex h-12 items-center gap-2.5 rounded-full border bg-card py-1.5 pr-4 pl-1.5 shadow-xs transition-[background-color,transform] hover:bg-muted/50 active:scale-[0.97]"
+            >
+              <PaymentCardIcon bankId={account.bank} size="pill" />
+              <span className="text-base font-semibold tracking-tight tabular-nums">
+                <Private>{money(account.balance)}</Private>
+              </span>
+            </Link>
+          </li>
+        ))}
+        <li className="shrink-0">
+          <Button
+            variant="glass-quiet"
+            className="h-12 rounded-full px-4"
+            onClick={() => void openAdd()}
+          >
+            <Plus />
+            Banco
+          </Button>
+        </li>
       </ul>
     </ScrollArea>
   );
@@ -316,7 +336,6 @@ export function AccountBalances() {
       <SpendingRoom
         accounts={accounts}
         cards={balances?.cards ?? []}
-        benefits={balances?.benefits ?? []}
         excluded={balances?.excluded ?? []}
         plan={balances?.plan ?? null}
         onToggle={(item, include) => void toggle(item, include)}
@@ -324,8 +343,42 @@ export function AccountBalances() {
         onAdjust={(changed) => void saveAdjusted(changed)}
         pills={pills}
       />
+      {addDialog}
     </section>
   );
+}
+
+/**
+ * Quanto falta para cobrir as assinaturas do mês com o que está na barra
+ * (contas + limite livre), na mesma conta do valor do dia. O aviso saiu da
+ * home e fica só em /assinaturas.
+ */
+export function subscriptionShortfall(balances: Balances, today: string) {
+  const { accounts, cards, excluded, plan } = balances;
+  if (!plan) return null;
+  const out = (kind: Exclusion['kind'], key: string) =>
+    excluded.some((item) => item.kind === kind && item.key === key);
+  const chosenCards = cards.filter((card) => !out('card', card.key));
+  const sum = (values: number[]) =>
+    values.reduce((total, value) => total.plus(value), new Decimal(0));
+  const balance = sum(
+    accounts
+      .filter((account) => !out('account', account.key))
+      .map((account) => account.balance),
+  );
+  const free = sum(chosenCards.map((card) => card.available));
+  const spentToday = new Decimal(plan.spentByDay[today] ?? 0);
+  const computed = allowanceForToday({
+    today,
+    room: balance.plus(free),
+    spentToday,
+    subscriptions: subscriptionsForRoom({
+      today,
+      subscriptions: plan.subscriptions,
+      outsideCards: cards.filter((card) => out('card', card.key)),
+    }),
+  });
+  return Decimal.max(new Decimal(computed.free).negated(), 0);
 }
 
 /**
@@ -337,7 +390,6 @@ export function AccountBalances() {
 function SpendingRoom({
   accounts,
   cards,
-  benefits,
   excluded,
   plan,
   onToggle,
@@ -347,7 +399,6 @@ function SpendingRoom({
 }: {
   accounts: Account[];
   cards: CardLimit[];
-  benefits: Benefit[];
   excluded: Exclusion[];
   plan: Plan | null;
   onToggle: (item: Exclusion, include: boolean) => void;
@@ -360,20 +411,14 @@ function SpendingRoom({
   const out = (kind: Exclusion['kind'], key: string) =>
     excluded.some((item) => item.kind === kind && item.key === key);
   const chosenAccounts = accounts.filter(
-    (account) => !out('account', account.bank),
+    (account) => !out('account', account.key),
   );
   const chosenCards = cards.filter((card) => !out('card', card.key));
-  // Carteiras da Flash entram com a chave "flash-<carteira>".
-  const benefitKey = (benefit: Benefit) => `flash-${benefit.key}`;
-  const chosenBenefits = benefits.filter(
-    (benefit) => !out('account', benefitKey(benefit)),
-  );
   const sum = (values: number[]) =>
     values.reduce((total, value) => total.plus(value), new Decimal(0));
   const balance = sum(chosenAccounts.map((account) => account.balance));
   const free = sum(chosenCards.map((card) => card.available));
-  const flash = sum(chosenBenefits.map((benefit) => benefit.balance));
-  const room = balance.plus(free).plus(flash);
+  const room = balance.plus(free);
   // Um pedaço por item na cor do banco; limite livre num tom mais claro. O
   // nome aparece no hover e no toque (`limit`: o total do cartão).
   const allParts: {
@@ -384,21 +429,15 @@ function SpendingRoom({
     limit?: number;
   }[] = [
     ...chosenAccounts.map((account) => ({
-      id: `account-${account.bank}`,
-      label: `Conta ${BANKS[account.bank].name}`,
+      id: `account-${account.key}`,
+      label: `Conta ${account.key}`,
       colour: barColour(account.bank, 'balance'),
       value: new Decimal(account.balance),
-    })),
-    ...chosenBenefits.map((benefit) => ({
-      id: `benefit-${benefit.key}`,
-      label: `Flash · ${benefit.label}`,
-      colour: barColour('flash', 'balance'),
-      value: new Decimal(benefit.balance),
     })),
     ...chosenCards.map((card) => ({
       id: `card-${card.key}`,
       label: card.key,
-      colour: barColour(suggestedCardBank(card.key), 'limit'),
+      colour: barColour(card.bank, 'limit'),
       value: new Decimal(card.available),
       limit: card.limit,
     })),
@@ -419,7 +458,6 @@ function SpendingRoom({
   // Linha de baixo: só os grupos que estão na conta.
   const summary = [
     chosenAccounts.length ? { value: balance, label: 'Contas' } : null,
-    chosenBenefits.length ? { value: flash, label: 'Flash' } : null,
     chosenCards.length ? { value: free, label: 'Limite livre' } : null,
   ].filter((item) => item !== null);
   const nothing = !summary.length;
@@ -427,12 +465,20 @@ function SpendingRoom({
   // termômetro do gasto e dias no azul.
   const todayKey = saoDate(new Date());
   const spentToday = new Decimal(plan?.spentByDay[todayKey] ?? 0);
+  // Assinatura em cartão fora da barra é paga pelo limite dele, não sai daqui.
+  const roomSubscriptions = plan
+    ? subscriptionsForRoom({
+        today: todayKey,
+        subscriptions: plan.subscriptions,
+        outsideCards: cards.filter((card) => out('card', card.key)),
+      })
+    : [];
   const computed = plan
     ? allowanceForToday({
         today: todayKey,
         room,
         spentToday,
-        subscriptions: plan.subscriptions,
+        subscriptions: roomSubscriptions,
       })
     : null;
   // Últimos 3 dias úteis recalculados com compras atrasadas, só para baixo.
@@ -442,7 +488,7 @@ function SpendingRoom({
         room,
         allowances: plan.allowances,
         spentByDay: plan.spentByDay,
-        subscriptions: plan.subscriptions,
+        subscriptions: roomSubscriptions,
       })
     : { adjusted: [] as AllowanceDay[], changed: [] as AllowanceDay[] };
   const changedKey = changed
@@ -479,8 +525,6 @@ function SpendingRoom({
               : 0,
           until: computed.until,
           days: computed.days,
-          // O que falta para cobrir as assinaturas, se o mês não fecha.
-          short: Decimal.max(new Decimal(computed.free).negated(), 0),
         }
       : null;
   // Dias no azul desde o começo (não é sequência: dia ruim só não soma).
@@ -500,9 +544,6 @@ function SpendingRoom({
   useEffect(() => {
     if (freezeValue && !nothing) onFreeze(todayKey, freezeValue);
   }, [freezeValue, nothing, onFreeze, todayKey]);
-  const pendingToday = (plan?.unidentified ?? []).filter(
-    (item) => item.day === todayKey,
-  );
   const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
   const configButton = (
     <Button
@@ -616,26 +657,6 @@ function SpendingRoom({
           {today.days === 1 ? 'último dia' : `faltam ${today.days} dias`}
         </span>
       </div>
-      {/* Asterisco: o limite já caiu, a compra ainda não chegou pela Pluggy. */}
-      {pendingToday.length > 0 && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          * Inclui{' '}
-          {pendingToday.map((item, index) => (
-            <span key={item.account}>
-              {index > 0 && ' e '}
-              <Private>{money(Number(item.amount))}</Private> no{' '}
-              {cardBankName(suggestedCardBank(item.account))}
-            </span>
-          ))}{' '}
-          que o limite já mostra, mas a compra ainda não chegou.
-        </p>
-      )}
-      {today.short.gt(0) && (
-        <p className="mt-2 text-xs text-destructive">
-          Faltam <Private>{money(today.short.toNumber())}</Private> para cobrir
-          as assinaturas do mês.
-        </p>
-      )}
     </>
   );
   return (
@@ -692,18 +713,18 @@ function SpendingRoom({
                   Saldos
                 </legend>
                 {accounts.map((account) => {
-                  const id = `room-account-${account.bank}`;
+                  const id = `room-account-${account.key}`;
                   return (
                     <div
-                      key={account.bank}
+                      key={account.key}
                       className="flex items-center gap-3 rounded-xl px-1 py-2"
                     >
                       <Checkbox
                         id={id}
-                        checked={!out('account', account.bank)}
+                        checked={!out('account', account.key)}
                         onCheckedChange={(checked) =>
                           onToggle(
-                            { kind: 'account', key: account.bank },
+                            { kind: 'account', key: account.key },
                             checked,
                           )
                         }
@@ -713,56 +734,11 @@ function SpendingRoom({
                         className="flex min-w-0 flex-1 items-center justify-between gap-3 text-sm"
                       >
                         <span className="flex min-w-0 items-center gap-2">
-                          <Image
-                            src={BANKS[account.bank].logo}
-                            alt=""
-                            width={16}
-                            height={16}
-                            unoptimized
-                            className="size-4 object-contain"
-                          />
-                          <span className="truncate">
-                            {BANKS[account.bank].name}
-                          </span>
+                          <PaymentCardIcon bankId={account.bank} size="xs" />
+                          <span className="truncate">{account.key}</span>
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           <Private>{money(account.balance)}</Private>
-                        </span>
-                      </label>
-                    </div>
-                  );
-                })}
-              </fieldset>
-            )}
-            {benefits.length > 0 && (
-              <fieldset className="grid gap-1">
-                <legend className="mb-2 text-xs font-medium uppercase tracking-[.1em] text-muted-foreground">
-                  Flash
-                </legend>
-                {benefits.map((benefit) => {
-                  const id = `room-benefit-${benefit.key}`;
-                  return (
-                    <div
-                      key={benefit.key}
-                      className="flex items-center gap-3 rounded-xl px-1 py-2"
-                    >
-                      <Checkbox
-                        id={id}
-                        checked={!out('account', benefitKey(benefit))}
-                        onCheckedChange={(checked) =>
-                          onToggle(
-                            { kind: 'account', key: benefitKey(benefit) },
-                            checked,
-                          )
-                        }
-                      />
-                      <label
-                        htmlFor={id}
-                        className="flex min-w-0 flex-1 items-center justify-between gap-3 text-sm"
-                      >
-                        <span className="truncate">{benefit.label}</span>
-                        <span className="shrink-0 tabular-nums text-muted-foreground">
-                          <Private>{money(benefit.balance)}</Private>
                         </span>
                       </label>
                     </div>
@@ -793,7 +769,10 @@ function SpendingRoom({
                         htmlFor={id}
                         className="flex min-w-0 flex-1 items-center justify-between gap-3 text-sm"
                       >
-                        <span className="truncate">{card.key}</span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <PaymentCardIcon bankId={card.bank} size="xs" />
+                          <span className="truncate">{card.key}</span>
+                        </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           <Private>{money(card.available)}</Private> de{' '}
                           <Private>{money(card.limit)}</Private>

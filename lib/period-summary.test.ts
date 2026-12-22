@@ -22,7 +22,6 @@ const entry = (
   account: 'Nubank',
   occurred_at,
   source: 'manual',
-  external_id: null,
   created_at: occurred_at,
   updated_at: occurred_at,
   ...extra,
@@ -36,12 +35,12 @@ const ENTRIES: FinancialEntry[] = [
   entry('2026-09-10T20:00:00-03:00', '15.50', {
     category: 'Alimentação',
     description: 'Sonda',
-    account: 'Flash',
+    account: 'Vale',
   }),
   entry('2026-09-10T22:00:00-03:00', '10.00', {
     category: 'Transporte',
     description: 'Uber',
-    account: 'Flash',
+    account: 'Vale',
   }),
   entry('2026-09-18T09:00:00-03:00', '80.00', {
     category: 'Compras',
@@ -76,7 +75,7 @@ describe('o resumo de um dia', () => {
 
   it('reparte por conta, que é como o cartão de benefícios aparece', () => {
     expect(day.byAccount.map((a) => [a.name, a.total])).toEqual([
-      ['Flash', '25.50'],
+      ['Vale', '25.50'],
       ['Nubank', '25.00'],
     ]);
   });

@@ -31,58 +31,16 @@ describe('manual navbar refresh', () => {
   });
 });
 
-describe('conferências depois da atualização', () => {
-  it('lê na hora e confere de novo nos momentos pedidos', async () => {
-    vi.useFakeTimers();
-    const refresh = vi.fn();
-    const unsubscribe = subscribeManualRefresh(refresh, {
-      followUps: [6_000, 15_000],
-    });
-    await refreshMountedWidgets();
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(6_000);
-    expect(refresh).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(9_000);
-    expect(refresh).toHaveBeenCalledTimes(3);
-    unsubscribe();
-    vi.useRealTimers();
-  });
-
-  it('uma atualização nova reinicia as conferências e sair cancela', async () => {
-    vi.useFakeTimers();
-    const refresh = vi.fn();
-    const unsubscribe = subscribeManualRefresh(refresh, {
-      followUps: [10_000],
-    });
-    await refreshMountedWidgets();
-    await vi.advanceTimersByTimeAsync(5_000);
-    await refreshMountedWidgets();
-    await vi.advanceTimersByTimeAsync(6_000);
-    // A primeira conferência (em 10 s) foi cancelada pela segunda leitura.
-    expect(refresh).toHaveBeenCalledTimes(2);
-    unsubscribe();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(refresh).toHaveBeenCalledTimes(2);
-    vi.useRealTimers();
-  });
-});
-
 describe('recarga única (lançamento novo no próprio Vetra)', () => {
-  it('lê uma vez, sem as conferências seguintes, e não para por um erro', async () => {
-    vi.useFakeTimers();
+  it('lê uma vez e não para por um erro', async () => {
     const refresh = vi.fn();
     const removeFailure = subscribeManualRefresh(() => {
       throw new Error('offline');
     });
-    const unsubscribe = subscribeManualRefresh(refresh, {
-      followUps: [6_000],
-    });
+    const unsubscribe = subscribeManualRefresh(refresh);
     await refreshWidgetsOnce();
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(10_000);
     expect(refresh).toHaveBeenCalledTimes(1);
     removeFailure();
     unsubscribe();
-    vi.useRealTimers();
   });
 });

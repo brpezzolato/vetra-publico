@@ -1,4 +1,7 @@
-export type BankName = 'Nubank' | 'Mercado Pago' | 'Itaú';
+import { BANKS, bankLogoOf, suggestedBank, type BankId } from './banks';
+
+/** Nome do banco do cofrinho: um do acervo (lib/banks.ts) ou texto livre. */
+export type BankName = string;
 export type TransactionKind = 'deposit' | 'withdrawal' | 'adjustment';
 
 export type PiggyBankRow = {
@@ -9,7 +12,10 @@ export type PiggyBankRow = {
   product: string;
   cdi_percentage: number | string;
   tax_rule: 'Regressivo' | 'Isento';
+  /** Frase exibida. A conta usa `iof_exempt`. */
   iof_rule: string;
+  /** Sem IOF desde o primeiro dia. */
+  iof_exempt: boolean;
   accrues_on_deposit_day: boolean;
   rate_limit: number | string | null;
   excess_rate: number | string;
@@ -19,6 +25,10 @@ export type PiggyBankRow = {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Em que telas o cofrinho aparece e soma (lib/vault-visibility.ts). */
+  show_on_home?: boolean;
+  show_on_vaults?: boolean;
+  show_on_summary?: boolean;
 };
 
 export type TransactionRow = {
@@ -29,6 +39,8 @@ export type TransactionRow = {
   amount: number | string;
   occurred_at: string;
   note: string | null;
+  /** Conta de onde saiu ou para onde foi. */
+  account?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -67,48 +79,76 @@ export type PiggyBank = PiggyBankRow & {
   earningCredits?: BankEarningCredit[];
 };
 
-const BANK_POLICIES = {
-  Nubank: {
-    product: 'Caixinha Turbo',
-    cdi: 115,
-    limit: 5000,
-    excess: 100,
-    taxRule: 'Regressivo' as const,
-    iofRule: 'Regressivo até o 29º dia; zero a partir do 30º',
-    accruesOnDepositDay: false,
-    version: 'NUB-TURBO-115',
-    color: '#b517f5',
-    logo: '/logos/nubank-ui.webp',
-  },
-  'Mercado Pago': {
-    product: 'Cofrinho Meli+',
-    cdi: 120,
-    limit: 10000,
-    excess: 100,
-    taxRule: 'Regressivo' as const,
-    iofRule: 'Isento desde o primeiro dia',
-    accruesOnDepositDay: false,
-    version: 'MP-MELI-120-2026-08',
-    color: '#ffe600',
-    logo: '/logos/mercado-pago-ui.webp',
-  },
-  // Cofrinho do Itaú: CDB a 100% do CDI (taxa do lote na Pluggy), sem teto.
-  Itaú: {
-    product: 'Cofrinho',
-    cdi: 100,
-    limit: null,
-    excess: 100,
-    taxRule: 'Regressivo' as const,
-    iofRule: 'Regressivo até o 29º dia; zero a partir do 30º',
-    accruesOnDepositDay: false,
-    version: 'ITAU-COFRINHO-100',
-    color: '#ec7000',
-    logo: '/logos/itau-app.webp',
-  },
-} satisfies Record<BankName, unknown>;
+/** Como cada produto credita o rendimento. */
+type ProductRules = {
+  /** Dia em que o rendimento de uma competência aparece na conta. */
+  creditSchedule: 'next-business-day' | 'tue-sat';
+  /** Com que atraso, em dias úteis, o produto aplica o CDI. */
+  cdiLagBusinessDays: number;
+  /** Se isento de IOF, o crédito já chega líquido de IR (conciliado por crédito). */
+  creditsNetWhenIofExempt: boolean;
+  /** O teto promocional é um só para todos os cofrinhos do banco. */
+  sharedRateLimit: boolean;
+  /** Prazo público do primeiro crédito, em dias úteis; `null` se não há. */
+  firstCreditBusinessDays: number | null;
+  /** Página oficial das regras; `null` se não há uma. */
+  rulesUrl: string | null;
+  /** Observação sobre como o app calcula este produto. */
+  note: string;
+};
 
-export const bankPolicy = (bank: BankName) => BANK_POLICIES[bank];
+const ESTIMATE_NOTE =
+  'O rendimento é estimado pelo CDI e pelo percentual que você informou. Quando o saldo do banco for outro, use "Atualizar saldo": o Vetra passa a contar a partir dele.';
 
-/** Logo do banco do cofrinho; `null` para um nome que não é de cofrinho. */
-export const bankLogo = (bank: string): string | null =>
-  bank in BANK_POLICIES ? BANK_POLICIES[bank as BankName].logo : null;
+const GENERIC_RULES: ProductRules = {
+  creditSchedule: 'next-business-day',
+  cdiLagBusinessDays: 0,
+  creditsNetWhenIofExempt: false,
+  sharedRateLimit: false,
+  firstCreditBusinessDays: null,
+  rulesUrl: null,
+  note: ESTIMATE_NOTE,
+};
+
+/** O que muda em cada banco. Os demais seguem `GENERIC_RULES`. */
+const RULES: Partial<Record<BankId, Partial<ProductRules>>> = {
+  // Credita seg–sex em ter–sáb.
+  nubank: {
+    creditSchedule: 'tue-sat',
+    rulesUrl: 'https://nubank.com.br/nu/caixinhas',
+  },
+  // CDI de dois dias úteis antes; teto promocional único por pessoa.
+  'mercado-pago': {
+    cdiLagBusinessDays: 2,
+    creditsNetWhenIofExempt: true,
+    sharedRateLimit: true,
+    firstCreditBusinessDays: 2,
+    rulesUrl: 'https://www.mercadopago.com.br/cofrinhos',
+  },
+  itau: { creditSchedule: 'tue-sat' },
+};
+
+/** Id do acervo pelo nome do banco do cofrinho. */
+export const bankIdOf = (bank: BankName): BankId =>
+  BANKS.find((item) => item.name === bank)?.id ?? suggestedBank(bank);
+
+/** Regras de crédito do produto (ver `ProductRules`). */
+export const productRules = (bank: BankName): ProductRules => ({
+  ...GENERIC_RULES,
+  ...RULES[bankIdOf(bank)],
+});
+
+/** Cor da marca do banco do cofrinho. */
+export const bankColor = (bank: BankName): string =>
+  BANKS.find((item) => item.id === bankIdOf(bank))?.color ??
+  'var(--muted-foreground)';
+
+/** Logo do banco do cofrinho; `null` fora do acervo. */
+export const bankLogo = (bank: BankName): string | null =>
+  bankLogoOf(bankIdOf(bank));
+
+/** Frases gravadas com o cofrinho. A conta usa `tax_rule` e `iof_exempt`. */
+export const iofRuleText = (exempt: boolean) =>
+  exempt
+    ? 'Isento desde o primeiro dia'
+    : 'Regressivo até o 29º dia; zero a partir do 30º';

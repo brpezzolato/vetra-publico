@@ -164,7 +164,6 @@ describe('gasto do dia', () => {
       account: 'Nubank',
       occurred_at: '2026-10-12T15:00:00-03:00',
       source: 'manual',
-      external_id: null,
       created_at: '2026-10-12T15:00:00-03:00',
       updated_at: '2026-10-12T15:00:00-03:00',
       ...extra,

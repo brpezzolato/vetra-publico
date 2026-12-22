@@ -1,9 +1,11 @@
 'use client';
 
-import { BANK_COLOUR } from '@/lib/bank-colors';
+import { dateFormat } from '@/lib/intl-cache';
+import { bankColour } from '@/lib/bank-colors';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Image from 'next/image';
 import { PiggyBank } from 'lucide-react';
+import { AdjustBalanceDialog } from '@/components/bank-dialogs';
+import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { AppHeader } from '@/components/app-header';
 import Link from '@/components/navigation-link';
 import { NavigationBackButton } from '@/components/navigation-back-button';
@@ -11,14 +13,10 @@ import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { createClient } from '@/lib/supabase/client';
-import type {
-  BankDetail,
-  BankKey,
-  BankTransaction,
-} from '@/lib/pluggy/bank-detail';
-import { BANK_FOLLOW_UPS, subscribeManualRefresh } from '@/lib/manual-refresh';
-import { findPassThroughs, type PassThrough } from '@/lib/pluggy/bank-flows';
-import { cn } from '@/lib/utils';
+import type { BankDetail, BankTransaction } from '@/lib/bank-detail';
+import { bankName, type BankId } from '@/lib/banks';
+import { subscribeManualRefresh } from '@/lib/manual-refresh';
+import { findPassThroughs, type PassThrough } from '@/lib/bank-flows';
 import { money } from '@/lib/money';
 import {
   shortDay,
@@ -31,58 +29,25 @@ import {
   BalanceChart,
 } from '@/components/bank-detail-parts';
 
-/* Página de um banco (/bancos/[banco]), aberta pelos saldos da home: saldo,
-   evolução, entradas/saídas, categorias, cartão, cofrinhos e extrato por dia.
-   Dados de /api/pluggy/banks/[banco] (lib/pluggy/bank-detail.ts). */
-
-/* Cores de lib/bank-colors.ts. */
-const BANKS: Record<BankKey, { name: string; logo: string; color: string }> = {
-  nubank: {
-    name: 'Nubank',
-    logo: '/logos/nubank-ui.webp',
-    color: BANK_COLOUR.nubank,
-  },
-  itau: { name: 'Itaú', logo: '/logos/itau-app.webp', color: BANK_COLOUR.itau },
-  picpay: {
-    name: 'PicPay',
-    logo: '/logos/picpay-ui.webp',
-    color: BANK_COLOUR.picpay,
-  },
-  'mercado-pago': {
-    name: 'Mercado Pago',
-    logo: '/logos/mercado-pago-ui.webp',
-    color: BANK_COLOUR['mercado-pago'],
-  },
-  santander: {
-    name: 'Santander',
-    logo: '/logos/santander-ui.webp',
-    color: BANK_COLOUR.santander,
-  },
-};
+/* Extrato de uma conta (/bancos/[banco]?conta=…), aberto pelos saldos da home:
+   saldo, evolução, entradas/saídas, categorias, cartão, cofrinhos e extrato por
+   dia. Dados de /api/finance/banks/[banco] (lib/bank-detail-query.ts). */
 
 const PERIODS = [30, 60, 90] as const;
 
-const dayFormat = new Intl.DateTimeFormat('pt-BR', {
+const dayFormat = dateFormat('pt-BR', {
   weekday: 'long',
   day: 'numeric',
   month: 'long',
   timeZone: 'UTC',
 });
-const timeFormat = new Intl.DateTimeFormat('pt-BR', {
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'America/Sao_Paulo',
-});
-
 const todayKey = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(
-    new Date(),
-  );
+  dateFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 
 /** "Hoje", "Ontem" ou "quinta-feira, 25 de setembro". */
 function dayLabel(day: string) {
   const today = todayKey();
-  const yesterday = new Intl.DateTimeFormat('en-CA', {
+  const yesterday = dateFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
   }).format(new Date(Date.now() - 86_400_000));
   if (day === today) return 'Hoje';
@@ -91,16 +56,14 @@ function dayLabel(day: string) {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-function updatedLabel(iso: string | null) {
-  if (!iso) return 'Sem data de atualização';
-  const day = new Intl.DateTimeFormat('en-CA', {
+/** "Saldo informado hoje" ou "em 12 de dez.". */
+function openingLabel(iso: string) {
+  const day = dateFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
   }).format(new Date(iso));
-  const when =
-    day === todayKey()
-      ? 'hoje'
-      : `em ${shortDay.format(new Date(`${day}T12:00:00Z`))}`;
-  return `Atualizado ${when} às ${timeFormat.format(new Date(iso))}`;
+  return day === todayKey()
+    ? 'Saldo informado hoje'
+    : `Saldo informado em ${shortDay.format(new Date(`${day}T12:00:00Z`))}`;
 }
 
 /** Saldo no fim de cada dia, de trás para a frente a partir do atual. */
@@ -114,7 +77,7 @@ function balanceSeries(detail: BankDetail) {
   const points: { day: string; balance: number }[] = [];
   let balance = detail.balance;
   for (let i = 0; i <= detail.days; i++) {
-    const day = new Intl.DateTimeFormat('en-CA', {
+    const day = dateFormat('en-CA', {
       timeZone: 'America/Sao_Paulo',
     }).format(new Date(Date.now() - i * 86_400_000));
     points.push({ day, balance });
@@ -127,8 +90,10 @@ function balanceSeries(detail: BankDetail) {
    só redesenha se mudou. */
 const memory = new Map<string, { detail: BankDetail; signature: string }>();
 
-async function fetchDetail(bank: BankKey, days: number) {
-  const response = await fetch(`/api/pluggy/banks/${bank}?days=${days}`, {
+async function fetchDetail(bank: BankId, account: string | null, days: number) {
+  const search = new URLSearchParams({ days: String(days) });
+  if (account) search.set('conta', account);
+  const response = await fetch(`/api/finance/banks/${bank}?${search}`, {
     cache: 'no-store',
   });
   const body = (await response.json().catch(() => ({}))) as {
@@ -136,14 +101,21 @@ async function fetchDetail(bank: BankKey, days: number) {
     error?: string;
   };
   if (!response.ok || !body.detail)
-    throw new Error(body.error ?? 'Não foi possível abrir este banco.');
+    throw new Error(body.error ?? 'Não foi possível abrir esta conta.');
   return body.detail;
 }
 
-export function BankDetailScreen({ bank }: { bank: BankKey }) {
-  const meta = BANKS[bank];
+export function BankDetailScreen({
+  bank,
+  account,
+}: {
+  bank: BankId;
+  account: string | null;
+}) {
+  const color = bankColour(bank);
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
-  const key = `${bank}:${days}`;
+  const key = `${bank}:${account ?? ''}:${days}`;
+  const [adjusting, setAdjusting] = useState(false);
   const [detail, setDetail] = useState<BankDetail | null>(
     () => memory.get(key)?.detail ?? null,
   );
@@ -154,7 +126,7 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
 
   const load = useCallback(async () => {
     try {
-      const next = await fetchDetail(bank, days);
+      const next = await fetchDetail(bank, account, days);
       const signature = JSON.stringify(next);
       setError('');
       if (memory.get(key)?.signature === signature) return;
@@ -166,60 +138,56 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
           reason instanceof Error ? reason.message : 'Não foi possível abrir.',
         );
     }
-  }, [bank, days, key]);
+  }, [bank, account, days, key]);
 
   // Movimentação aberta no detalhe.
   const [selected, setSelected] = useState<BankTransaction | null>(null);
-  const [income, setIncome] = useState<
-    Map<string, { id: string; counted: boolean }>
-  >(new Map());
-  // Entradas deste extrato que viraram lançamento de renda
-  // (lib/pluggy/income-entries.ts), por id da transação.
-  useEffect(() => {
-    let alive = true;
-    void createClient()
-      .from('financial_entries')
-      .select('id, external_id, excluded_from_totals')
-      .eq('account', 'Renda')
-      .eq('source', 'pluggy')
-      .then(({ data }) => {
-        if (!alive || !data) return;
-        setIncome(
-          new Map(
-            data.map((row) => [
-              String(row.external_id),
-              { id: String(row.id), counted: !row.excluded_from_totals },
-            ]),
-          ),
-        );
-      });
-    return () => {
-      alive = false;
-    };
-  }, [detail]);
-  const toggleIncome = async (transactionId: string, counted: boolean) => {
-    const record = income.get(transactionId);
-    if (!record) return;
-    const set = (value: boolean) =>
-      setIncome((current) =>
-        new Map(current).set(transactionId, { ...record, counted: value }),
+  /** Apaga da tabela de onde veio; o saldo da conta é refeito. */
+  const remove = async (transaction: BankTransaction) => {
+    const table = {
+      entry: 'financial_entries',
+      transfer: 'account_transfers',
+      invoice: 'card_invoice_payments',
+      vault: 'transactions',
+    }[transaction.source];
+    const { error: failure } = await createClient()
+      .from(table)
+      .delete()
+      // Transferência entre contas tem duas pontas (":in" e ":out").
+      .eq('id', transaction.id.replace(/:(in|out)$/, ''));
+    if (failure) return false;
+    setSelected(null);
+    await load();
+    return true;
+  };
+  /** Liga/desliga a entrada no "Entrou"; o saldo não muda. */
+  const toggleIncome = async (id: string, counted: boolean) => {
+    const set = (value: boolean) => {
+      const change = (item: BankTransaction) =>
+        item.id === id ? { ...item, excluded: !value } : item;
+      setDetail(
+        (current) =>
+          current && {
+            ...current,
+            transactions: current.transactions.map(change),
+          },
       );
+      setSelected((current) => current && change(current));
+    };
     set(counted);
     const { error: failure } = await createClient()
       .from('financial_entries')
       .update({ excluded_from_totals: !counted })
-      .eq('id', record.id);
+      .eq('id', id);
     if (failure) {
       set(!counted);
       setError('Não foi possível salvar. Tente de novo.');
+      return;
     }
+    memory.delete(key);
   };
 
-  // Atualização da barra do topo: lê agora e reconfere por ~1 min.
-  useEffect(
-    () => subscribeManualRefresh(load, { followUps: BANK_FOLLOW_UPS }),
-    [load],
-  );
+  useEffect(() => subscribeManualRefresh(load), [load]);
 
   useEffect(() => {
     let alive = true;
@@ -233,7 +201,7 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
     };
   }, [key, load]);
 
-  // Repasses: entrada e saída de mesmo valor, próximas (lib/pluggy/bank-flows.ts).
+  // Repasses: entrada e saída de mesmo valor, próximas (lib/bank-flows.ts).
   const passThroughs = useMemo(
     () =>
       detail
@@ -251,23 +219,19 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
         .filter((pair) => pair.out.flow === 'external')
         .map((pair) => pair.in.id),
     );
-    // Só movimento com terceiros; transferências internas e rendimento à parte.
+    // Só movimento com terceiros; transferências internas à parte.
     let income = 0;
     let spent = 0;
     let moved = 0;
-    let earned = 0;
     const categories = new Map<string, number>();
     for (const transaction of detail.transactions) {
       if (transaction.flow === 'internal' || covering.has(transaction.id)) {
         moved += Math.abs(transaction.amount);
         continue;
       }
-      if (transaction.flow === 'yield') {
-        earned += transaction.amount;
-        continue;
-      }
-      if (transaction.amount >= 0) income += transaction.amount;
-      else {
+      if (transaction.amount >= 0) {
+        if (!transaction.excluded) income += transaction.amount;
+      } else if (!transaction.excluded) {
         spent += -transaction.amount;
         const name = transaction.category ?? 'Outros';
         categories.set(name, (categories.get(name) ?? 0) - transaction.amount);
@@ -277,7 +241,6 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
       income,
       spent,
       moved,
-      earned,
       categories: [...categories.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5),
@@ -288,8 +251,8 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
 
   const groups = useMemo(() => {
     if (!detail) return [];
-    // Entradas/Saídas = terceiros; Internas = entre contas próprias; rendimento
-    // em Tudo. Repasse aparece no dia da saída, nunca em Entradas.
+    // Entradas/Saídas = terceiros; Internas = entre contas próprias.
+    // Repasse aparece no dia da saída, nunca em Entradas.
     const shows = (transaction: BankTransaction) =>
       filter === 'all'
         ? true
@@ -304,8 +267,11 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
       filter === 'internal' ||
       (filter === 'out' && pair.out.flow === 'external');
     const map = new Map<string, StatementItem[]>();
-    const add = (day: string, item: StatementItem) =>
-      map.set(day, [...(map.get(day) ?? []), item]);
+    const add = (day: string, item: StatementItem) => {
+      const list = map.get(day);
+      if (list) list.push(item);
+      else map.set(day, [item]);
+    };
     const pairOf = new Map(
       passThroughs.pairs.map((pair) => [pair.out.id, pair] as const),
     );
@@ -328,53 +294,35 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
       <div className="app-container mx-auto max-w-2xl py-6 md:py-9">
         <NavigationBackButton fallback="/" className="mb-5" />
 
-        {/* Cabeçalho: logo, nome, saldo e quando o banco atualizou. */}
+        {/* Cabeçalho: logo, nome, saldo e quando ele foi informado. */}
         <section className="relative overflow-hidden rounded-[2rem] border bg-card p-6">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-24 -right-16 size-64 rounded-full opacity-20 blur-3xl"
-            style={{ background: meta.color }}
+            style={{ background: color }}
           />
           <div className="relative flex items-center gap-3">
-            <span className="grid size-14 shrink-0 place-items-center rounded-2xl border bg-background">
-              <Image
-                src={meta.logo}
-                alt=""
-                width={36}
-                height={36}
-                className="size-9 object-contain"
-                unoptimized
-              />
-            </span>
+            <PaymentCardIcon bankId={bank} />
             <div className="min-w-0">
               <h1 className="text-xl font-semibold tracking-tight">
-                {meta.name}
+                {detail?.account ?? account ?? bankName(bank)}
               </h1>
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'size-1.5 rounded-full',
-                    detail?.status === 'error'
-                      ? 'bg-destructive'
-                      : detail?.status === 'updating'
-                        ? 'bg-amber-500'
-                        : 'bg-emerald-500',
-                  )}
-                />
-                {detail
-                  ? detail.status === 'updating'
-                    ? 'O banco está atualizando…'
-                    : detail.status === 'error'
-                      ? 'Conexão com problema · veja em Conexões'
-                      : updatedLabel(detail.updatedAt)
-                  : 'Carregando…'}
+              <p className="text-xs text-muted-foreground">
+                {detail ? openingLabel(detail.openingAt) : 'Carregando…'}
               </p>
             </div>
           </div>
-          <p className="relative mt-6 text-xs text-muted-foreground">
-            Saldo disponível
-          </p>
+          <div className="relative mt-6 flex items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">Saldo disponível</p>
+            <Button
+              size="sm"
+              variant="glass-quiet"
+              disabled={!detail}
+              onClick={() => setAdjusting(true)}
+            >
+              Ajustar saldo
+            </Button>
+          </div>
           {detail ? (
             <p className="relative mt-1 text-4xl font-semibold tracking-tight tabular-nums">
               <Private>{money(detail.balance)}</Private>
@@ -382,12 +330,10 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
           ) : (
             <Skeleton className="relative mt-2 h-10 w-48" />
           )}
-          {series.length > 1 && (
-            <BalanceChart series={series} color={meta.color} />
-          )}
+          {series.length > 1 && <BalanceChart series={series} color={color} />}
         </section>
 
-        {error && !detail && (
+        {error && (
           <p role="alert" className="mt-6 text-sm text-muted-foreground">
             {error}
           </p>
@@ -417,21 +363,10 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
               <Metric label="Entrou" value={summary.income} tone="in" />
               <Metric label="Saiu" value={summary.spent} tone="out" />
             </div>
-            {(summary.moved > 0 || summary.earned > 0) && (
+            {summary.moved > 0 && (
               <p className="mt-2 px-1 text-xs leading-relaxed text-muted-foreground">
-                Fora da conta:{' '}
-                {summary.moved > 0 && (
-                  <>
-                    <Private>{money(summary.moved)}</Private> movidos entre suas
-                    contas e cofrinhos
-                  </>
-                )}
-                {summary.moved > 0 && summary.earned > 0 && ' · '}
-                {summary.earned > 0 && (
-                  <>
-                    <Private>+{money(summary.earned)}</Private> de rendimento
-                  </>
-                )}
+                Fora da conta: <Private>{money(summary.moved)}</Private> movidos
+                entre suas contas e cofrinhos
               </p>
             )}
           </>
@@ -460,7 +395,7 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
                       className="h-full rounded-full"
                       style={{
                         width: `${Math.max(4, (value / summary.spent) * 100)}%`,
-                        background: meta.color,
+                        background: color,
                       }}
                     />
                   </div>
@@ -470,12 +405,10 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
           </section>
         )}
 
-        {/* Cartão e cofrinhos da mesma conexão. */}
+        {/* Cartão e cofrinhos do mesmo banco. */}
         {detail && (detail.card || detail.vaults.count > 0) && (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {detail.card && (
-              <CardSummary card={detail.card} color={meta.color} />
-            )}
+            {detail.card && <CardSummary card={detail.card} color={color} />}
             {detail.vaults.count > 0 && (
               <Link
                 href="/cofrinhos"
@@ -567,10 +500,23 @@ export function BankDetailScreen({ bank }: { bank: BankKey }) {
         <BankTransactionDialog
           key={selected.id}
           transaction={selected}
-          bankName={meta.name}
-          counted={income.get(selected.id)?.counted}
-          onCount={(value) => toggleIncome(selected.id, value)}
+          accountName={detail?.account ?? bankName(bank)}
+          counted={
+            selected.source === 'entry' && selected.amount > 0
+              ? !selected.excluded
+              : undefined
+          }
+          onDelete={() => remove(selected)}
+          onCount={(value) => void toggleIncome(selected.id, value)}
           onClose={() => setSelected(null)}
+        />
+      )}
+      {adjusting && detail && (
+        <AdjustBalanceDialog
+          account={detail.account}
+          balance={detail.balance}
+          onClose={() => setAdjusting(false)}
+          onSaved={load}
         />
       )}
     </main>

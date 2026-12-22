@@ -81,7 +81,7 @@ export const turboTax: TaxConvention = {
 /** The convention that reproduces what ships today for this vault, which is the
  * baseline every candidate is scored against. */
 export function productionConventionFor(
-  bank: Pick<PiggyBank, 'bank' | 'policy_version' | 'iof_rule'>,
+  bank: Pick<PiggyBank, 'bank' | 'policy_version' | 'iof_exempt'>,
 ): YieldConvention {
   return {
     ...productionConvention,
@@ -297,7 +297,7 @@ export function replayConvention(
     (options.anchors ?? []).map((anchor) => [anchor.date, anchor]),
   );
   const calendar = makeCalendar(rates);
-  const iofExempt = bank.iof_rule.toLowerCase().includes('isento');
+  const iofExempt = bank.iof_exempt;
   const taxExempt = bank.tax_rule === 'Isento';
   const movements = [...bank.transactions].sort(
     (a, b) =>

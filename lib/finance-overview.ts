@@ -1,9 +1,10 @@
+import { dateFormat } from '@/lib/intl-cache';
 import Decimal from 'decimal.js';
 import type { FinancialEntry } from './financial-tracker';
 import { incomeIn } from './income';
 
 const month = (date: Date) =>
-  new Intl.DateTimeFormat('en-CA', {
+  dateFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
     year: 'numeric',
     month: '2-digit',

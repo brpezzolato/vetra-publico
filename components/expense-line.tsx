@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { dateFormat } from '@/lib/intl-cache';
 import { EyeOff } from 'lucide-react';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { saoDate } from '@/lib/expense-insights';
@@ -8,15 +8,13 @@ import { resolvePaymentMethod, type PaymentCard } from '@/lib/payment-cards';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { isSplit, myShare } from '@/lib/entry-share';
-import { isPendingSpend, pendingKey } from '@/lib/unidentified-spend';
-import { PendingSpendDialog } from '@/components/pending-spend-dialog';
 import { money } from '@/lib/money';
 
-/* Linha de lançamento comum ao app: arte do cartão, nome com categoria e
+/* Linha de lançamento comum ao app: logo do banco, nome com categoria e
    hora, valor à direita. Agrupada por dia em `ExpenseDayList`. */
 
 const time = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
     timeZone: 'America/Sao_Paulo',
@@ -30,7 +28,7 @@ export function dayLabel(day: string, today = saoDate(new Date())) {
   );
   if (diff === 0) return 'Hoje';
   if (diff === 1) return 'Ontem';
-  return new Intl.DateTimeFormat('pt-BR', {
+  return dateFormat('pt-BR', {
     weekday: 'short',
     day: '2-digit',
     month: 'short',
@@ -47,17 +45,17 @@ export function ExpenseLine({
   entry,
   cards,
   onOpen,
+  cancelled = false,
 }: {
   entry: FinancialEntry;
   cards: PaymentCard[];
   onOpen: (entry: FinancialEntry) => void;
+  /** Compra com estorno (lib/refund-pairing.ts). */
+  cancelled?: boolean;
 }) {
-  // Gasto sem compra ainda (lib/unidentified-spend.ts): asterisco; tocar
-  // abre a divisão (valores e datas das compras de verdade).
-  if (isPendingSpend(entry)) return <PendingLine entry={entry} cards={cards} />;
   const excluded = !!entry.excluded_from_totals;
   const income = entry.entry_type === 'income';
-  // Compra dividida: o valor que aparece é a parte dele.
+  // Compra dividida: o valor que aparece é a parte da pessoa.
   const split = isSplit(entry);
   return (
     <button
@@ -76,19 +74,25 @@ export function ExpenseLine({
           {entry.installment_number && entry.installment_total
             ? ` · parcela ${entry.installment_number}/${entry.installment_total}`
             : ''}
+          {entry.projected && ' · prevista'}
           {split && ' · dividida'}
+          {cancelled && ' · cancelada'}
           {entry.excluded_from_daily && !excluded && ' · fora do valor do dia'}
         </span>
       </span>
       {/* Fora das contas: olho riscado e o valor riscado e apagado. */}
       <span
         className={`flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums ${excluded ? 'text-muted-foreground' : income ? 'text-emerald-500' : ''}`}
-        title={excluded ? 'Fora das contas' : undefined}
+        title={
+          cancelled ? 'Cancelada' : excluded ? 'Fora das contas' : undefined
+        }
       >
         {excluded && (
           <>
             <EyeOff aria-hidden="true" className="size-3.5" />
-            <span className="sr-only">Fora das contas: </span>
+            <span className="sr-only">
+              {cancelled ? 'Cancelada: ' : 'Fora das contas: '}
+            </span>
           </>
         )}
         <span
@@ -115,11 +119,14 @@ export function ExpenseDayList({
   cards,
   onOpen,
   days = true,
+  cancelled,
 }: {
   entries: FinancialEntry[];
   cards: PaymentCard[];
   onOpen: (entry: FinancialEntry) => void;
   days?: boolean;
+  /** Ids das compras estornadas (`refundedPurchases`). */
+  cancelled?: Set<string>;
 }) {
   const today = saoDate(new Date());
   const groups: [string, FinancialEntry[]][] = [];
@@ -141,65 +148,17 @@ export function ExpenseDayList({
           <ul className="divide-y divide-border/50">
             {items.map((entry) => (
               <li key={entry.id}>
-                <ExpenseLine entry={entry} cards={cards} onOpen={onOpen} />
+                <ExpenseLine
+                  entry={entry}
+                  cards={cards}
+                  onOpen={onOpen}
+                  cancelled={cancelled?.has(entry.id)}
+                />
               </li>
             ))}
           </ul>
         </div>
       ))}
     </div>
-  );
-}
-
-function PendingLine({
-  entry,
-  cards,
-}: {
-  entry: FinancialEntry;
-  cards: PaymentCard[];
-}) {
-  const [open, setOpen] = useState(false);
-  const key = pendingKey(entry);
-  const split = entry.notes === 'Dividida por você';
-  return (
-    <>
-      <button
-        type="button"
-        disabled={!key}
-        onClick={() => setOpen(true)}
-        className="flex w-full min-w-0 items-center gap-3.5 rounded-xl px-2 py-3 text-left transition-colors hover:bg-muted/40 disabled:hover:bg-transparent"
-      >
-        <PaymentCardIcon bankId={resolvePaymentMethod(entry.account, cards)} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">
-            {entry.description}*
-          </span>
-          {entry.pending_overdue ? (
-            <span className="mt-0.5 block truncate text-xs font-medium text-amber-700 dark:text-amber-300">
-              Passou de 3 dias sem chegar · toque para decidir
-            </span>
-          ) : (
-            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-              {entry.excluded_from_totals
-                ? 'Fora das contas · chega em até 7 dias'
-                : split
-                  ? 'Dividida por você · chega em até 7 dias'
-                  : `${entry.notes ?? `O limite caiu às ${time(entry.occurred_at)}`} · toque para nomear ou separar`}
-            </span>
-          )}
-        </span>
-        <span className="shrink-0 text-sm font-semibold tabular-nums text-muted-foreground">
-          <Private>−{money(entry.amount)}*</Private>
-        </span>
-      </button>
-      {key && (
-        <PendingSpendDialog
-          account={key.account}
-          day={key.day}
-          open={open}
-          onOpenChange={setOpen}
-        />
-      )}
-    </>
   );
 }

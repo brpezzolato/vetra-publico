@@ -1,6 +1,10 @@
 /**
- * "Atualizar o app" (Ctrl+F5): atualiza o service worker, apaga os caches, o
- * desliga e recarrega; o PwaRegister o registra de novo. Não muda o ícone do iOS.
+ * "Atualizar o app" (Ctrl+F5): busca o service worker novo e o ativa, apaga os
+ * caches e recarrega. Não muda o ícone do iOS.
+ *
+ * Não desregistra mais o service worker: desregistrar apaga a inscrição dos
+ * avisos do celular, e era um dos motivos de eles "desligarem sozinhos"
+ * (19/12/2026, lib/push-keepalive.ts).
  */
 export async function updateApp() {
   try {
@@ -11,9 +15,8 @@ export async function updateApp() {
           registration.update().catch(() => undefined),
         ),
       );
-      await Promise.all(
-        registrations.map((registration) => registration.unregister()),
-      );
+      for (const registration of registrations)
+        registration.waiting?.postMessage({ type: 'SKIP_WAITING' });
     }
     if ('caches' in window) {
       const keys = await caches.keys();

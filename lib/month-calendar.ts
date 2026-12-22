@@ -1,5 +1,4 @@
 import Decimal from 'decimal.js';
-import { expectedNextDeposit } from './benefit-cards';
 import {
   isFinancialBusinessDay,
   nationalHolidayNames,
@@ -18,13 +17,11 @@ import {
 } from './expense-insights';
 import type { FinancialEntry } from './financial-tracker';
 import type { CustomCalendarItem } from './calendar-settings';
-import { FLASH_ACCOUNT } from './flash-statement';
 import type { PaymentCard } from './payment-cards';
 
 /**
  * Calendário do mês: vencimentos de fatura (a paga sai e fica só o dia do
- * pagamento), cobranças de assinatura, depósitos do Flash (feitos e o próximo
- * esperado), salário e adiantamento (pela `IncomeSchedule`), feriados e
+ * pagamento), cobranças de assinatura, salário e adiantamento (pela `IncomeSchedule`), feriados e
  * lembretes próprios (lib/calendar-settings.ts). Tipo escondido não entra.
  * "Dia pesado" = quanto sai do bolso no dia. Assinatura no cartão aparece mas
  * não pesa (já está na fatura); só pesa a paga fora do cartão.
@@ -34,7 +31,6 @@ export type CalendarEventKind =
   | 'invoice'
   | 'payment'
   | 'subscription'
-  | 'benefit'
   | 'salary'
   | 'advance'
   | 'holiday'
@@ -59,9 +55,9 @@ export type CalendarEvent = {
   amount: string | null;
   /** Se entra na conta do dia pesado. */
   weighs: boolean;
-  /** Já aconteceu (fatura quitada, depósito recebido) ou ainda vai. */
+  /** Já aconteceu (fatura quitada, salário recebido) ou ainda vai. */
   settled: boolean;
-  /** Estimativa, não data marcada — o próximo depósito do Flash. */
+  /** Estimativa, não data marcada (salário que ainda vai cair). */
   estimated: boolean;
   note?: string;
   /** O lembrete próprio (`kind: 'custom'`). */
@@ -270,41 +266,6 @@ export function monthCalendar({
         note: onCard ? `No ${item.account}: já conta na fatura` : item.account,
       });
   }
-
-  const deposits = entries.filter(
-    (entry) => entry.account === FLASH_ACCOUNT && entry.entry_type === 'income',
-  );
-  const depositDays = [
-    ...new Set(deposits.map((entry) => saoDate(entry.occurred_at))),
-  ].sort();
-  for (const day of depositDays.filter((value) => value.slice(0, 7) === month))
-    events.push({
-      kind: 'benefit',
-      day,
-      title: 'Depósito do Flash',
-      amount: deposits
-        .filter((entry) => saoDate(entry.occurred_at) === day)
-        .reduce((sum, entry) => sum.plus(entry.amount), new Decimal(0))
-        .toFixed(2),
-      weighs: false,
-      settled: true,
-      estimated: false,
-    });
-  const next = expectedNextDeposit(
-    depositDays.filter((day) => day <= today),
-    today,
-  );
-  if (next && next.slice(0, 7) === month)
-    events.push({
-      kind: 'benefit',
-      day: next,
-      title: 'Depósito do Flash',
-      amount: null,
-      weighs: false,
-      settled: false,
-      estimated: true,
-      note: 'Previsto pelo intervalo de costume',
-    });
 
   for (const { kind, title, day } of incomeDays(month, income)) {
     const ofKind = entries.filter(

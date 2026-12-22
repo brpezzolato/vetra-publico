@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import {
-  bankPolicy,
   type PiggyBank,
   type TransactionRow,
   type BankEarningCredit,
 } from './domain';
+import { bankPolicy } from './testing/bank-policies';
 import { calculate, parseDate } from './finance';
 import {
   calculatePortfolio,
+  calculateRealized,
   buildPortfolioSeries,
   portfolioEarnings,
 } from './portfolio';
@@ -44,7 +45,7 @@ const credit = (
   piggy_bank_id: 'mp',
   occurred_at: `2026-09-${day}T${time}Z`,
   net_amount: amount,
-  source: 'Fixture do extrato fornecido pelo titular',
+  source: 'Exemplo',
   created_at: '2026-09-04T15:20:00Z',
 });
 function bank(): PiggyBank {
@@ -60,6 +61,7 @@ function bank(): PiggyBank {
     excess_rate: 100,
     tax_rule: 'Regressivo',
     iof_rule: 'Isento',
+    iof_exempt: true,
     policy_version: policy.version,
     accrues_on_deposit_day: false,
     policy_started_at: null,
@@ -279,6 +281,7 @@ describe('Mercado Pago: créditos líquidos conciliados no motor', () => {
     const subject = bank();
     subject.bank = 'Nubank';
     subject.iof_rule = 'Regressivo';
+    subject.iof_exempt = false;
     subject.policy_version = 'NUB-TURBO-115';
     subject.cdi_percentage = 115;
     const a = run(subject);
@@ -396,7 +399,7 @@ describe('Mercado Pago: saldo da reserva atrasado em relação ao extrato', () =
     subject.transactions.push(
       movement('out', balance, '2026-09-04T15:10:00Z', 'withdrawal'),
     );
-    // A Pluggy ainda informa o saldo de antes do saque.
+    // O banco ainda informa o saldo de antes do saque.
     subject.snapshots.push({
       id: 'snap',
       user_id: 'user',
@@ -404,7 +407,7 @@ describe('Mercado Pago: saldo da reserva atrasado em relação ao extrato', () =
       snapshot_date: '2026-09-04',
       gross_balance: balance,
       net_balance: balance,
-      source: 'pluggy',
+      source: 'manual',
       created_at: '2026-09-04T15:15:00Z',
     });
     const after = run(subject);
@@ -412,5 +415,33 @@ describe('Mercado Pago: saldo da reserva atrasado em relação ao extrato', () =
     expect(after.lifetimeNetGain.toFixed(2)).toBe(
       before.lifetimeNetGain.toFixed(2),
     );
+  });
+});
+
+describe('saldo de agora = o que o banco informou', () => {
+  it('bruto e líquido do último saldo, sem o centavo do arredondamento', () => {
+    const subject = bank();
+    const snapshot = (
+      gross: string,
+      net: string,
+      iof: string | null = null,
+    ) => ({
+      id: 's',
+      user_id: 'user',
+      piggy_bank_id: 'mp',
+      snapshot_date: '2026-09-04',
+      gross_balance: gross,
+      net_balance: net,
+      iof,
+      income_tax: iof === null ? null : '0',
+      source: 'manual',
+      created_at: '2026-09-04T12:00:00Z',
+    });
+    // Mercado Pago não separa imposto: o líquido é o saldo dele.
+    subject.snapshots = [snapshot('1837.62', '1837.62')];
+    const result = calculateRealized(subject, rates, now, { now });
+    expect(result.grossBalance.toFixed(2)).toBe('1837.62');
+    expect(result.netBalance.toFixed(2)).toBe('1837.62');
+    expect(result.incomeTax.toFixed(2)).toBe('0.00');
   });
 });

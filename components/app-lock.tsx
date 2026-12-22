@@ -14,7 +14,14 @@ import { FaceIdLoading } from './face-id-animation';
 
 export function AppLock({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const publicPage = ['/auth', '/offline', '/desbloquear'].includes(pathname);
+  const publicPage = [
+    '/auth',
+    '/auth/nova-senha',
+    '/offline',
+    '/desbloquear',
+    '/privacidade',
+    '/termos',
+  ].includes(pathname);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);

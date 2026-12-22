@@ -1,4 +1,6 @@
 'use client';
+
+import { dateFormat } from '@/lib/intl-cache';
 // Peças da página do banco (bank-detail.tsx): métricas, extrato, cartão e gráfico.
 
 import { useEffect, useRef, useState } from 'react';
@@ -13,16 +15,19 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import type { BankDetail, BankTransaction } from '@/lib/pluggy/bank-detail';
-import { type PassThrough } from '@/lib/pluggy/bank-flows';
+import Link from '@/components/navigation-link';
+import type { BankDetail, BankTransaction } from '@/lib/bank-detail';
+import { type PassThrough } from '@/lib/bank-flows';
 import { cn } from '@/lib/utils';
 import { money } from '@/lib/money';
 
-export const shortDay = new Intl.DateTimeFormat('pt-BR', {
+export const shortDay = dateFormat('pt-BR', {
   day: '2-digit',
   month: 'short',
   timeZone: 'UTC',
@@ -153,9 +158,8 @@ export function TransactionRow({
         </span>
         <span className="block truncate text-xs text-muted-foreground">
           {internal
-            ? `Entre suas contas${transaction.kind === 'Reserva' ? ' · cofrinho' : ''}`
+            ? `Entre suas contas${transaction.kind === 'Cofrinho' ? ' · cofrinho' : ''}`
             : detail || (incoming ? 'Entrada' : 'Saída')}
-          {transaction.pending && ' · pendente'}
         </span>
       </span>
       <span
@@ -185,7 +189,7 @@ export function TransactionRow({
 }
 
 export const longDate = (day: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     timeZone: 'UTC',
     weekday: 'long',
     day: 'numeric',
@@ -194,27 +198,43 @@ export const longDate = (day: string) =>
   }).format(new Date(`${day}T12:00:00Z`));
 
 /**
- * Detalhe de uma movimentação. Em entradas que viraram renda, o
+ * Detalhe de uma movimentação. Em entradas lançadas, o
  * "Contar no Entrou" decide só se ela conta.
  */
 export function BankTransactionDialog({
   transaction,
-  bankName,
+  accountName,
   counted,
   onCount,
+  onDelete,
   onClose,
 }: {
   transaction: BankTransaction;
-  bankName: string;
+  accountName: string;
   counted?: boolean;
   onCount: (value: boolean) => void;
+  /** `false` quando não deu para apagar. */
+  onDelete: () => Promise<boolean>;
   onClose: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const remove = async () => {
+    setBusy(true);
+    setError('');
+    const done = await onDelete();
+    if (!done) {
+      setBusy(false);
+      setConfirming(false);
+      setError('Não foi possível apagar. Tente de novo.');
+    }
+  };
   const incoming = transaction.amount >= 0;
   const internal = transaction.flow === 'internal';
   const rows: [string, string][] = [
     ['Data', longDate(transaction.date)],
-    ['Banco', bankName],
+    ['Conta', accountName],
     ['Tipo', transaction.kind ?? (incoming ? 'Entrada' : 'Saída')],
     ...(transaction.category
       ? [['Categoria', transaction.category] as [string, string]]
@@ -223,13 +243,10 @@ export function BankTransactionDialog({
       'Movimento',
       internal
         ? 'Entre as suas contas'
-        : transaction.flow === 'yield'
-          ? 'Rendimento'
-          : incoming
-            ? 'Entrou na conta'
-            : 'Saiu da conta',
+        : incoming
+          ? 'Entrou na conta'
+          : 'Saiu da conta',
     ],
-    ['Situação', transaction.pending ? 'Pendente' : 'Lançada pelo banco'],
   ];
   const switchId = `contar-${transaction.id}`;
   return (
@@ -239,7 +256,7 @@ export function BankTransactionDialog({
           <DialogTitle className="break-words">
             {transaction.description}
           </DialogTitle>
-          <DialogDescription>Movimentação no {bankName}</DialogDescription>
+          <DialogDescription>Movimentação em {accountName}</DialogDescription>
         </DialogHeader>
         <p
           className={cn(
@@ -266,7 +283,7 @@ export function BankTransactionDialog({
           ))}
         </dl>
         {counted !== undefined && (
-          <div className="flex items-start justify-between gap-4 rounded-2xl border p-3">
+          <div className="flex items-center justify-between gap-4 rounded-2xl border p-3">
             <label htmlFor={switchId} className="grid gap-1 text-sm">
               Contar no Entrou
               <span className="text-xs text-muted-foreground">
@@ -278,6 +295,30 @@ export function BankTransactionDialog({
             <Switch id={switchId} checked={counted} onCheckedChange={onCount} />
           </div>
         )}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button
+            variant="glass-destructive"
+            disabled={busy}
+            onClick={() => (confirming ? void remove() : setConfirming(true))}
+          >
+            {busy ? 'Apagando…' : confirming ? 'Confirmar exclusão' : 'Excluir'}
+          </Button>
+          {transaction.source === 'entry' && (
+            <Button
+              variant="glass"
+              render={
+                <Link href={`/financeiro?lancamento=${transaction.id}`} />
+              }
+            >
+              Editar
+            </Button>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

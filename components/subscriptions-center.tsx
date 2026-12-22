@@ -4,26 +4,37 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
 import {
-  CalendarDays,
-  CircleAlert,
-  CircleCheck,
-  CircleDollarSign,
   Link2,
-  Unlink,
-  Pause,
-  Pencil,
-  Play,
   Plus,
   Repeat2,
-  Trash2,
+  Unlink,
   UserRound,
   UsersRound,
+  ChevronDown,
 } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import { DateInput } from '@/components/date-input';
-import { PaymentCardIcon } from '@/components/payment-card-icon';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { AccountSelect } from '@/components/account-select';
+import { AddBankDialog } from '@/components/bank-dialogs';
+import { ExpenseEntryDialog } from '@/components/expense-entry-dialog';
+import { Private } from '@/components/private-value';
+import { SubscriptionCard } from '@/components/subscriptions-card';
+import {
+  SubscriptionsDays,
+  SubscriptionsFilterChips,
+} from '@/components/subscriptions-filters';
+import { SubscriptionsHero } from '@/components/subscriptions-hero';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -45,11 +56,12 @@ import { OTHER_PAYER_ACCOUNT } from '@/lib/financial-visualizations';
 import type { RecurringExpense } from '@/lib/expense-insights';
 import { saoDate } from '@/lib/expense-insights';
 import type { FinancialEntry } from '@/lib/financial-tracker';
+import { sortPaymentCardsByUsage, type PaymentCard } from '@/lib/payment-cards';
 import {
-  resolveCardBank,
-  sortPaymentCardsByUsage,
-  type PaymentCard,
-} from '@/lib/payment-cards';
+  filterBoard,
+  subscriptionBoard,
+  type BoardFilter,
+} from '@/lib/subscription-board';
 import {
   matchSubscriptions,
   nameMatches,
@@ -59,14 +71,13 @@ import {
 } from '@/lib/subscription-charges';
 import { createClient } from '@/lib/supabase/client';
 import { money } from '@/lib/money';
+import { cn } from '@/lib/utils';
 
-type Filter = 'all' | 'mine' | 'others';
 type Frequency = 'monthly' | 'yearly';
 // A mesma conta que os gráficos separam do que saiu do bolso.
 const OTHER_ACCOUNT = OTHER_PAYER_ACCOUNT;
 const displayDate = (value: string) => value.split('-').reverse().join('/');
-const shortDate = (value: string) =>
-  value.slice(5).split('-').reverse().join('/');
+const chargeDay = (day: string, today: string) => (day < today ? day : today);
 const emptyForm = () => ({
   id: '',
   merchant: '',
@@ -95,7 +106,11 @@ export function SubscriptionsCenter({
 }) {
   const router = useRouter();
   const [subscriptions, setSubscriptions] = useState(initialSubscriptions);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<BoardFilter | null>(null);
+  const [othersOpen, setOthersOpen] = useState(false);
+  // Dia escolhido na faixa de dias: manda sobre o filtro de estado.
+  const [day, setDay] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<RecurringExpense | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -104,6 +119,9 @@ export function SubscriptionsCenter({
   const [entryList, setEntryList] = useState(entries);
   // Assinatura com o diálogo de cobranças aberto.
   const [linking, setLinking] = useState<RecurringExpense | null>(null);
+  const [addingBank, setAddingBank] = useState(false);
+  // Assinatura com a cobrança do ciclo sendo lançada.
+  const [registering, setRegistering] = useState<RecurringExpense | null>(null);
   const sortedCards = useMemo(
     () =>
       sortPaymentCardsByUsage(
@@ -113,44 +131,80 @@ export function SubscriptionsCenter({
     [cards, entries],
   );
   const today = saoDate(new Date());
-  // Cobrança do banco de cada assinatura: dia pago de fato e a próxima.
+  // Cobrança lançada de cada assinatura: dia pago de fato e a próxima.
   const matches = matchSubscriptions(
     subscriptions.filter((item) => item.active),
     entryList,
     today,
   );
-  const visible = subscriptions
-    .filter((item) =>
-      filter === 'all'
-        ? true
-        : filter === 'mine'
-          ? item.paid_by_me !== false
-          : item.paid_by_me === false,
-    )
-    .map((item) => ({
-      ...item,
-      next_date: matches.get(item.id)?.nextDate ?? item.next_date,
-    }))
-    .sort((a, b) => a.next_date.localeCompare(b.next_date));
-  const activeVisible = visible.filter((item) => item.active);
-  const monthlyTotal = activeVisible.reduce(
-    (sum, item) =>
-      sum.plus(
-        item.frequency === 'yearly'
-          ? new Decimal(item.amount).div(12)
-          : item.amount,
-      ),
-    new Decimal(0),
+  const board = subscriptionBoard(subscriptions, matches, today);
+  // As pagas por outra pessoa ficam num menu recolhido no fim:
+  // a grade e os filtros são só do que é da pessoa.
+  const isMine = (entry: (typeof board.entries)[number]) =>
+    entry.item.paid_by_me !== false;
+  const mineEntries = board.entries.filter(isMine);
+  const counts = Object.fromEntries(
+    (['pending', 'paid', 'all', 'others', 'paused'] as const).map((value) => [
+      value,
+      value === 'others' ? 0 : filterBoard(mineEntries, value, null).length,
+    ]),
+  ) as Record<BoardFilter, number>;
+  // Abre com todos os cartõezinhos à vista (os que faltam vêm primeiro).
+  const activeFilter = filter && filter !== 'others' ? filter : 'all';
+  const selectedDay =
+    day && board.days.some((entry) => entry.day === day) ? day : null;
+  const visible = filterBoard(mineEntries, activeFilter, selectedDay);
+  // Escolheu um dia: o menu abre sozinho para mostrar as de outra pessoa dele.
+  const othersShown = othersOpen || selectedDay !== null;
+  const othersList = board.entries.filter(
+    (entry) => !isMine(entry) && (!selectedDay || entry.day === selectedDay),
   );
-  const annualTotal = activeVisible.reduce(
-    (sum, item) =>
-      sum.plus(
-        item.frequency === 'yearly'
-          ? item.amount
-          : new Decimal(item.amount).times(12),
-      ),
-    new Decimal(0),
+
+  const renderCard = (entry: (typeof board.entries)[number]) => (
+    <SubscriptionCard
+      key={entry.item.id}
+      entry={entry}
+      match={matches.get(entry.item.id)}
+      cards={cards}
+      today={today}
+      busy={busy}
+      onEdit={() =>
+        // O formulário abre com a próxima data pela última cobrança.
+        edit({
+          ...entry.item,
+          next_date:
+            matches.get(entry.item.id)?.nextDate ?? entry.item.next_date,
+        })
+      }
+      onToggle={() => void update(entry.item, { active: !entry.item.active })}
+      onCharges={() => setLinking(entry.item)}
+      onRegister={
+        entry.item.active &&
+        isMine(entry) &&
+        matches.get(entry.item.id)?.status !== 'paid'
+          ? () => setRegistering(entry.item)
+          : undefined
+      }
+      onDelete={() => setDeleting(entry.item)}
+    />
   );
+
+  const remove = async (item: RecurringExpense) => {
+    setBusy(true);
+    setError('');
+    const { error: failure } = await createClient()
+      .from('recurring_expenses')
+      .delete()
+      .eq('id', item.id)
+      .eq('user_id', userId);
+    if (failure) setError('Não foi possível excluir a assinatura.');
+    else
+      setSubscriptions((current) =>
+        current.filter((row) => row.id !== item.id),
+      );
+    setBusy(false);
+    setDeleting(null);
+  };
 
   const edit = (item: RecurringExpense) => {
     setForm({
@@ -175,6 +229,13 @@ export function SubscriptionsCenter({
     if (result.error) throw result.error;
     setSubscriptions((result.data ?? []) as RecurringExpense[]);
   };
+  // Aplica na lista o que acabou de ser gravado, sem buscar tudo de novo.
+  const patchLocal = (id: string, values: Partial<RecurringExpense>) =>
+    setSubscriptions((current) =>
+      current
+        .map((item) => (item.id === id ? { ...item, ...values } : item))
+        .sort((a, b) => a.next_date.localeCompare(b.next_date)),
+    );
   const save = async (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -209,9 +270,20 @@ export function SubscriptionsCenter({
             .update(payload)
             .eq('id', form.id)
             .eq('user_id', userId)
-        : await db.from('recurring_expenses').insert(payload);
+            .select('*')
+            .single()
+        : await db
+            .from('recurring_expenses')
+            .insert(payload)
+            .select('*')
+            .single();
       if (result.error) throw result.error;
-      await reload();
+      const saved = result.data as RecurringExpense;
+      setSubscriptions((current) =>
+        [...current.filter((item) => item.id !== saved.id), saved].sort(
+          (a, b) => a.next_date.localeCompare(b.next_date),
+        ),
+      );
       setOpen(false);
       setForm(emptyForm());
     } catch (cause) {
@@ -228,6 +300,8 @@ export function SubscriptionsCenter({
     if (busy) return;
     setBusy(true);
     setError('');
+    // Muda na tela na hora; se a gravação falhar, volta ao que está no banco.
+    patchLocal(item.id, values as Partial<RecurringExpense>);
     try {
       const result = await createClient()
         .from('recurring_expenses')
@@ -235,12 +309,29 @@ export function SubscriptionsCenter({
         .eq('id', item.id)
         .eq('user_id', userId);
       if (result.error) throw result.error;
-      await reload();
     } catch {
+      await reload().catch(() => undefined);
       setError('Não foi possível atualizar a assinatura.');
     } finally {
       setBusy(false);
     }
+  };
+
+  /** A assinatura acompanha a última cobrança: data, dia e cartão. */
+  const followCharge = async (
+    item: RecurringExpense,
+    nextEntries: FinancialEntry[],
+  ) => {
+    const match = matchSubscriptions([item], nextEntries, today).get(item.id);
+    const patch = match ? subscriptionPatch(item, match) : {};
+    if (!Object.keys(patch).length) return;
+    const saved = await createClient()
+      .from('recurring_expenses')
+      .update(patch)
+      .eq('id', item.id)
+      .eq('user_id', userId);
+    if (saved.error) throw saved.error;
+    patchLocal(item.id, patch as Partial<RecurringExpense>);
   };
 
   /** Grava o vínculo (ou o desfaz) e acerta a data da assinatura. */
@@ -267,17 +358,7 @@ export function SubscriptionsCenter({
         current.id === entry.id ? { ...current, ...values } : current,
       );
       setEntryList(nextEntries);
-      const match = matchSubscriptions([item], nextEntries, today).get(item.id);
-      const patch = match ? subscriptionPatch(item, match) : {};
-      if (Object.keys(patch).length) {
-        const saved = await db
-          .from('recurring_expenses')
-          .update(patch)
-          .eq('id', item.id)
-          .eq('user_id', userId);
-        if (saved.error) throw saved.error;
-      }
-      await reload();
+      await followCharge(item, nextEntries);
     } catch {
       setError('Não foi possível atualizar a cobrança.');
     } finally {
@@ -286,210 +367,211 @@ export function SubscriptionsCenter({
   };
 
   return (
-    <main className="min-h-dvh bg-background pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <main className="min-h-dvh overflow-x-clip bg-background pb-[max(2rem,env(safe-area-inset-bottom))]">
       <AppHeader onRefresh={() => router.refresh()} />
       <div className="app-container space-y-6 py-7 md:py-10">
         <NavigationBackButton />
-        <section className="flex items-start justify-between gap-4">
+        <section className="flex items-end justify-between gap-4">
           <div>
-            <p className="text-xs uppercase tracking-[.18em] text-muted-foreground">
+            <p className="text-xs tracking-[.18em] text-muted-foreground uppercase">
               Compromissos recorrentes
             </p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight md:text-4xl">
               Assinaturas
             </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              Separe o que é pago por você do que pertence a outra pessoa, sem
-              misturar previsões com gastos já lançados.
-            </p>
           </div>
           <Button
             variant="glass"
+            className="h-11 px-4"
             onClick={() => {
               setForm(emptyForm());
               setOpen(true);
             }}
           >
-            <Plus /> <span className="hidden sm:inline">Nova assinatura</span>
+            <Plus /> Nova
+            <span className="hidden sm:inline">assinatura</span>
           </Button>
         </section>
 
-        <section className="grid gap-3 sm:grid-cols-3">
-          <Metric
-            icon={<CircleDollarSign />}
-            label="Compromisso mensal"
-            value={money(monthlyTotal)}
-          />
-          <Metric
-            icon={<CalendarDays />}
-            label="Projeção anual"
-            value={money(annualTotal)}
-          />
-          <Metric
-            icon={<Repeat2 />}
-            label={
-              filter === 'all'
-                ? 'Assinaturas ativas'
-                : filter === 'mine'
-                  ? 'Ativas pagas por você'
-                  : 'Ativas pagas por outra pessoa'
-            }
-            value={String(activeVisible.length)}
-          />
-        </section>
-
-        <section className="min-w-0 overflow-hidden rounded-3xl border bg-card p-4 shadow-sm md:p-6">
-          <ScrollArea
-            orientation="horizontal"
-            className="scroll-bleed [--bleed:1rem] md:[--bleed:1.5rem]"
+        {error && !subscriptions.length && (
+          <p
+            role="alert"
+            className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
           >
-            <div className="flex gap-2 pb-2">
-              {(
-                [
-                  ['all', 'Todas', subscriptions.length],
-                  [
-                    'mine',
-                    'Pago por mim',
-                    subscriptions.filter((s) => s.paid_by_me !== false).length,
-                  ],
-                  [
-                    'others',
-                    'Outra pessoa',
-                    subscriptions.filter((s) => s.paid_by_me === false).length,
-                  ],
-                ] as const
-              ).map(([value, label, count]) => (
-                <Button
-                  key={value}
-                  size="sm"
-                  variant={filter === value ? 'default' : 'outline'}
-                  onClick={() => setFilter(value)}
-                  className="shrink-0"
-                >
-                  {label} · {count}
-                </Button>
-              ))}
-            </div>
-          </ScrollArea>
-          {error && (
-            <p role="alert" className="mt-4 text-sm text-destructive">
-              {error}
+            {error}
+          </p>
+        )}
+
+        {!subscriptions.length ? (
+          <section className="flex flex-col items-center rounded-3xl border border-dashed px-6 py-12 text-center">
+            <Repeat2 className="size-7 text-muted-foreground" />
+            <h2 className="mt-4 font-semibold">Nenhuma assinatura ainda</h2>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+              Cadastre o streaming, a academia ou o app que você paga todo mês
+              para ver o que já caiu e quanto deixar reservado em cada cartão.
             </p>
-          )}
-          <div className="mt-5 grid gap-3 lg:grid-cols-2">
-            {visible.map((item) => (
-              <article
-                key={item.id}
-                className="min-w-0 overflow-hidden rounded-2xl border bg-background/45 p-4"
-              >
-                <div className="flex min-w-0 items-start gap-3">
-                  <span className="grid h-10 w-12 shrink-0 place-items-center rounded-xl bg-muted [&>span]:!w-12 sm:h-11 sm:w-14 sm:[&>span]:!w-14">
-                    {item.paid_by_me === false ? (
-                      <UsersRound className="size-5" />
-                    ) : (
-                      <PaymentCardIcon
-                        bankId={resolveCardBank(item.account, cards)}
-                      />
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-start justify-between gap-2 sm:gap-3">
-                      <div className="min-w-0">
-                        <h2 className="truncate text-sm font-semibold capitalize sm:text-base">
-                          {item.merchant}
-                        </h2>
-                        <p className="mt-1 truncate text-[11px] text-muted-foreground sm:text-xs">
-                          {item.category ?? 'Assinaturas'} ·{' '}
-                          {item.paid_by_me === false
-                            ? 'Não entra nas suas finanças'
-                            : item.account}
-                        </p>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-1 text-[10px] sm:text-[11px] ${item.active ? 'bg-emerald-500/12 text-emerald-500' : 'bg-muted text-muted-foreground'}`}
-                      >
-                        {item.active ? 'Ativa' : 'Pausada'}
-                      </span>
-                    </div>
-                    <p className="mt-4 text-xl font-semibold tabular-nums sm:text-2xl">
-                      {money(item.amount)}
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
-                        /{item.frequency === 'yearly' ? 'ano' : 'mês'}
-                      </span>
-                    </p>
+            <Button
+              variant="glass"
+              className="mt-5 h-11 px-4"
+              onClick={() => {
+                setForm(emptyForm());
+                setOpen(true);
+              }}
+            >
+              <Plus /> Cadastrar assinatura
+            </Button>
+          </section>
+        ) : (
+          <>
+            <SubscriptionsHero board={board} cards={cards} />
+
+            <SubscriptionsDays
+              days={board.days}
+              month={board.month.month}
+              today={today}
+              selected={selectedDay}
+              onSelect={setDay}
+            />
+
+            <section aria-labelledby="subscription-list" className="space-y-4">
+              <h2 id="subscription-list" className="sr-only">
+                Assinaturas
+              </h2>
+              <SubscriptionsFilterChips
+                filter={activeFilter}
+                counts={counts}
+                day={selectedDay}
+                onFilter={(value) => {
+                  setFilter(value);
+                  setDay(null);
+                }}
+                onClearDay={() => setDay(null)}
+              />
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {visible.map(renderCard)}
+                {!visible.length && (
+                  <div className="col-span-full rounded-3xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+                    <Repeat2 className="mx-auto mb-3 size-6" />
+                    {activeFilter === 'pending' && !selectedDay
+                      ? 'Nada falta pagar neste mês.'
+                      : 'Nenhuma assinatura sua neste filtro.'}
                   </div>
-                </div>
-                <ChargeStatus
-                  match={item.active ? matches.get(item.id) : undefined}
-                  nextDate={item.next_date}
-                />
-                {item.notes && (
-                  <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                    {item.notes}
-                  </p>
                 )}
-                <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-1 [&>button]:min-w-0 [&>button]:px-1 [&>button]:text-[11px] sm:gap-2 sm:[&>button]:text-sm">
-                  <Button size="sm" variant="ghost" onClick={() => edit(item)}>
-                    <Pencil /> Editar
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void update(item, { active: !item.active })}
-                  >
-                    {item.active ? <Pause /> : <Play />}{' '}
-                    {item.active ? 'Pausar' : 'Retomar'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || !item.active || item.paid_by_me === false}
-                    onClick={() => setLinking(item)}
-                  >
-                    <Link2 /> Cobranças
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="justify-self-end text-destructive"
-                    aria-label={`Excluir ${item.merchant}`}
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        !window.confirm(
-                          `Excluir a assinatura ${item.merchant}?`,
-                        )
-                      )
-                        return;
-                      setBusy(true);
-                      void createClient()
-                        .from('recurring_expenses')
-                        .delete()
-                        .eq('id', item.id)
-                        .eq('user_id', userId)
-                        .then(async ({ error }) => {
-                          if (error)
-                            setError('Não foi possível excluir a assinatura.');
-                          else await reload();
-                          setBusy(false);
-                        });
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              </article>
-            ))}
-            {!visible.length && (
-              <div className="col-span-full rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-                <Repeat2 className="mx-auto mb-3 size-6" /> Nenhuma assinatura
-                neste filtro.
               </div>
-            )}
-          </div>
-        </section>
+              {othersList.length > 0 && (
+                <div className="rounded-3xl border bg-card">
+                  <Button
+                    variant="ghost"
+                    aria-expanded={othersShown}
+                    aria-controls="subscriptions-others"
+                    onClick={() => setOthersOpen((value) => !value)}
+                    className="h-auto min-h-14 w-full justify-between rounded-3xl px-4 py-3 text-left"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <UsersRound className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold">
+                          Pagas por outra pessoa · {othersList.length}
+                        </span>
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          Não entram nas suas contas
+                        </span>
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        'size-4 shrink-0 transition-transform motion-reduce:transition-none',
+                        othersShown && 'rotate-180',
+                      )}
+                    />
+                  </Button>
+                  {othersShown && (
+                    <div
+                      id="subscriptions-others"
+                      className="grid gap-3 px-3 pb-3 md:grid-cols-2 xl:grid-cols-3"
+                    >
+                      {othersList.map(renderCard)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </div>
+
+      <AlertDialog
+        open={deleting !== null}
+        onOpenChange={(value) => {
+          if (!value && !busy) setDeleting(null);
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir assinatura?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="font-medium text-foreground capitalize">
+                {deleting?.merchant}
+              </span>
+              {deleting && (
+                <>
+                  {' · '}
+                  <Private>{money(deleting.amount)}</Private>
+                </>
+              )}
+              {' — '}
+              some da lista e das previsões. As compras já lançadas ficam. Não
+              dá para desfazer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              variant="glass-destructive"
+              disabled={busy}
+              onClick={() => deleting && void remove(deleting)}
+            >
+              {busy ? 'Excluindo…' : 'Excluir'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {registering && (
+        <ExpenseEntryDialog
+          cards={sortedCards}
+          initial={{
+            description: registering.merchant,
+            amount: registering.amount,
+            category: registering.category ?? 'Assinaturas',
+            account: registering.account,
+            // O dia da cobrança, se já passou; senão, hoje.
+            day: chargeDay(
+              matches.get(registering.id)?.nextDate ?? registering.next_date,
+              today,
+            ),
+            recurringId: registering.id,
+          }}
+          onClose={() => setRegistering(null)}
+          onSaved={(created) => {
+            const nextEntries = [...created, ...entryList];
+            setEntryList(nextEntries);
+            void followCharge(registering, nextEntries).catch(() =>
+              setError(
+                'A cobrança foi lançada, mas a próxima data não mudou. Atualize a tela.',
+              ),
+            );
+          }}
+        />
+      )}
 
       <ChargesDialog
         item={linking}
@@ -503,7 +585,14 @@ export function SubscriptionsCenter({
         onClose={() => setLinking(null)}
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      {addingBank && (
+        <AddBankDialog
+          cards={cards}
+          onClose={() => setAddingBank(false)}
+          onSaved={() => router.refresh()}
+        />
+      )}
+      <Dialog open={open && !addingBank} onOpenChange={setOpen}>
         <DialogContent className="max-h-[min(46rem,calc(100dvh-2rem))] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
@@ -564,7 +653,7 @@ export function SubscriptionsCenter({
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {form.paidByMe
-                  ? 'Entra nas suas previsões, no simulador e no contexto da Vetra AI.'
+                  ? 'Entra nas suas previsões, no calendário e no simulador.'
                   : 'Fica visível somente nesta tela e não altera seus números.'}
               </p>
             </fieldset>
@@ -574,27 +663,27 @@ export function SubscriptionsCenter({
                 className="grid gap-2 text-sm"
               >
                 Cartão ou conta
-                <Select
-                  value={form.account}
-                  onValueChange={(account) =>
-                    account && setForm({ ...form, account })
-                  }
-                >
-                  <SelectTrigger
+                {sortedCards.length ? (
+                  <AccountSelect
                     id="subscription-account"
-                    className="w-full overflow-hidden"
+                    value={form.account}
+                    placeholder="Escolha o cartão ou a conta"
+                    options={sortedCards.map((card) => ({
+                      account: card.account,
+                      bankId: card.bank_id,
+                    }))}
+                    onChange={(account) => setForm({ ...form, account })}
+                  />
+                ) : (
+                  <Button
+                    type="button"
+                    id="subscription-account"
+                    variant="glass-quiet"
+                    onClick={() => setAddingBank(true)}
                   >
-                    <SelectValue placeholder="Escolha o cartão" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sortedCards.map((card) => (
-                      <SelectItem key={card.account} value={card.account}>
-                        <PaymentCardIcon bankId={card.bank_id} />
-                        <span className="truncate">{card.account}</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                    <Plus /> Adicionar banco
+                  </Button>
+                )}
               </label>
             )}
             <div className="grid gap-5 sm:grid-cols-2">
@@ -678,87 +767,9 @@ export function SubscriptionsCenter({
   );
 }
 
-function Metric({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="rounded-2xl border bg-card p-5">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {icon}
-        {label.toUpperCase()}
-      </div>
-      <p
-        data-private-value
-        className="mt-3 text-2xl font-semibold tabular-nums"
-      >
-        {value}
-      </p>
-    </div>
-  );
-}
-
-/** Paga, a vencer ou atrasada, pela cobrança do banco. */
-function ChargeStatus({
-  match,
-  nextDate,
-}: {
-  match?: SubscriptionMatch;
-  nextDate: string;
-}) {
-  const history = match?.charges.slice(0, 4) ?? [];
-  return (
-    <div className="mt-4 rounded-xl bg-muted/45 p-3 text-xs">
-      {match?.status === 'paid' && match.last ? (
-        <>
-          <p className="flex items-center gap-2 font-medium text-emerald-600 dark:text-emerald-400">
-            <CircleCheck className="size-4 shrink-0" />
-            <span className="min-w-0 truncate">
-              Paga em {displayDate(match.lastDay ?? '')} · {match.last.account}
-            </span>
-          </p>
-          <p className="mt-1.5 pl-6 text-muted-foreground">
-            Próxima em {displayDate(match.nextDate)}
-          </p>
-        </>
-      ) : match?.status === 'late' ? (
-        <>
-          <p className="flex items-center gap-2 font-medium text-amber-600 dark:text-amber-400">
-            <CircleAlert className="size-4 shrink-0" />
-            <span className="min-w-0">
-              A cobrança de {displayDate(match.nextDate)} ainda não apareceu
-            </span>
-          </p>
-          <p className="mt-1.5 pl-6 text-muted-foreground">
-            Se ela veio com outro nome, vincule em Cobranças.
-          </p>
-        </>
-      ) : (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          <CalendarDays className="size-4 shrink-0" /> Próxima cobrança em{' '}
-          {displayDate(nextDate)}
-        </p>
-      )}
-      {history.length > 1 && (
-        <p className="mt-2 pl-6 text-muted-foreground tabular-nums">
-          Cobranças:{' '}
-          {history
-            .map((charge) => shortDate(saoDate(charge.occurred_at)))
-            .join(' · ')}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /**
  * As cobranças vinculadas (desfazer) e as compras parecidas dos últimos
- * meses (vincular), para quando o nome do banco não lembra a assinatura.
+ * meses (vincular), para quando o nome lançado não lembra a assinatura.
  */
 function ChargesDialog({
   item,
@@ -840,8 +851,8 @@ function ChargesDialog({
         <DialogHeader>
           <DialogTitle>Cobranças de {item?.merchant}</DialogTitle>
           <DialogDescription>
-            As compras do banco que pagaram esta assinatura. O Vetra liga
-            sozinho as que reconhece; aqui você corrige.
+            Os gastos que pagaram esta assinatura. O Vetra liga sozinho os que
+            reconhece; aqui você corrige.
           </DialogDescription>
         </DialogHeader>
         <section>

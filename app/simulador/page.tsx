@@ -1,3 +1,4 @@
+import { pageUser } from '@/lib/supabase/page-user';
 import { redirect } from 'next/navigation';
 import { PurchaseSimulator } from '@/components/purchase-simulator';
 import { loadFinancialEntries } from '@/lib/financial-entries-query';
@@ -8,9 +9,7 @@ import { createClient } from '@/lib/supabase/server';
 
 export default async function SimulatorPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await pageUser(supabase);
   if (!user) redirect('/auth');
   const [entries, cards, cycles, subscriptions] = await Promise.all([
     loadFinancialEntries(supabase),

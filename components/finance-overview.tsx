@@ -1,13 +1,19 @@
 'use client';
 import { useResumeRefresh } from '@/lib/use-resume-refresh';
 import {
-  subscribeManualRefresh,
-  BANK_FOLLOW_UPS,
   refreshWidgetsOnce,
+  subscribeManualRefresh,
 } from '@/lib/manual-refresh';
 import { ExpenseEntryDialog } from '@/components/expense-entry-dialog';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import Link from '@/components/navigation-link';
 import Decimal from 'decimal.js';
 import { ArrowDownLeft, ArrowUpRight, Sparkles } from 'lucide-react';
@@ -21,18 +27,15 @@ import { VaultCards } from '@/components/vault-cards';
 import { summarizeFinances } from '@/lib/finance-overview';
 import { createClient } from '@/lib/supabase/client';
 import { loadFinancialEntries } from '@/lib/financial-entries-query';
-import { isPendingSpend, pendingEntries } from '@/lib/unidentified-spend';
-import { loadUnidentifiedSpend } from '@/lib/unidentified-spend-query';
 import { Button } from '@/components/ui/button';
 import { sortPaymentCardsByUsage, type PaymentCard } from '@/lib/payment-cards';
 import { RecentExpenses } from '@/components/recent-expenses';
-import { WishlistCard } from '@/components/wishlist-card';
 import { ReviewTeaser } from '@/components/review-teaser';
+import { InstallmentsCard } from '@/components/installments-card';
 import { toTotalsView } from '@/lib/entry-share';
 import { AccountBalances } from '@/components/account-balances';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SwipePager, type PagerControl } from '@/components/swipe-pager';
-import { BankFreshness } from '@/components/bank-freshness';
 import { EntryDetails } from '@/components/entry-details';
 import { WeeklyExpenseSummary } from '@/components/weekly-expense-summary';
 import { FinanceOverviewDataSkeleton } from '@/components/data-skeletons';
@@ -58,7 +61,9 @@ const HOME_TABS = ['gastos', 'semana', 'cofrinhos'] as const;
 const TAB_LABELS: Record<(typeof HOME_TABS)[number], string> = {
   gastos: 'Gastos',
   semana: 'Semana',
-  cofrinhos: 'Cofrinhos',
+  // Cofrinhos e parcelamentos: o que está guardado e o que vem pela frente
+  //. A chave segue `cofrinhos`.
+  cofrinhos: 'Futuro',
 };
 type HomeTab = (typeof HOME_TABS)[number];
 
@@ -224,25 +229,10 @@ export function FinanceOverview({
   }, []);
   const fetchOverview = useCallback(async () => {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const [entryResult, cardResult, pending] = await Promise.all([
+      const results = await Promise.all([
         loadFinancialEntries(client),
         client.from('payment_cards').select('*').order('account'),
-        loadUnidentifiedSpend(client).catch(() => []),
       ]);
-      // "Compra a chegar" (lib/unidentified-spend.ts) entra nos últimos gastos e
-      // nos totais, nunca na revisão nem na lista de desejos.
-      const results = [
-        entryResult.data && !entryResult.error
-          ? {
-              ...entryResult,
-              data: [
-                ...(entryResult.data as FinancialEntry[]),
-                ...pendingEntries(pending.filter((item) => !item.excluded)),
-              ],
-            }
-          : entryResult,
-        cardResult,
-      ] as const;
       if (!results[0].error && !results[1].error) return results;
       if (attempt === 0) {
         await new Promise((resolve) => window.setTimeout(resolve, 500));
@@ -295,16 +285,8 @@ export function FinanceOverview({
     };
   }, [fetchOverview, apply]);
   useResumeRefresh(reload);
-  // Reconfere por ~1 min: os bancos mandam gastos depois da primeira leitura.
-  useEffect(
-    () => subscribeManualRefresh(reload, { followUps: BANK_FOLLOW_UPS }),
-    [reload],
-  );
-  // Só o que está no banco, sem as compras "a chegar".
-  const recorded = useMemo(
-    () => entries.filter((entry) => !isPendingSpend(entry)),
-    [entries],
-  );
+  // Banco ou cartão adicionado em outro ponto da tela: relê a lista.
+  useEffect(() => subscribeManualRefresh(reload), [reload]);
   // Memorizados: recalcular a cada troca de aba travava o deslize.
   const summary = useMemo(() => summarizeFinances(entries), [entries]);
   const reserves = useMemo(
@@ -330,8 +312,10 @@ export function FinanceOverview({
     () =>
       expenseEntries.filter(
         (entry) =>
-          !(entry.installment_group_id || entry.installment_total) ||
-          (entry.installment_number ?? 1) <= 1,
+          // "Fora das contas" não polui os últimos gastos; fica no filtro do extrato.
+          !entry.excluded_from_totals &&
+          (!(entry.installment_group_id || entry.installment_total) ||
+            (entry.installment_number ?? 1) <= 1),
       ),
     [expenseEntries],
   );
@@ -385,7 +369,7 @@ export function FinanceOverview({
               amount: shown(summary.income),
               icon: ArrowDownLeft,
               href: '/resumo',
-              note: 'Salário, Flash e entradas escolhidas',
+              note: 'Salário, Pix e outras entradas',
             },
           ].map((item) => (
             <Link
@@ -406,8 +390,8 @@ export function FinanceOverview({
         </section>
       </div>,
       <div key="cofrinhos" className="p-5 md:p-6">
-        {/* Cofrinhos e lista de desejos: total em destaque, um cofrinho por linha e
-            os desejos embaixo. Cofrinhos vêm da Pluggy. */}
+        {/* Futuro: cofrinhos (total em destaque, um por linha) e,
+            embaixo, as parcelas pela frente. */}
         {banksLoading ? (
           <div className="grid gap-3" aria-hidden="true">
             <Skeleton className="h-4 w-36" />
@@ -418,9 +402,7 @@ export function FinanceOverview({
         ) : (
           <VaultCards banks={banks} rates={rates} list />
         )}
-        <div className="mt-6 border-t pt-5">
-          <WishlistCard entries={recorded} flat />
-        </div>
+        <InstallmentsCard pulse={entries} flat />
       </div>,
     ];
   }, [
@@ -434,7 +416,6 @@ export function FinanceOverview({
     banksLoading,
     banks,
     rates,
-    recorded,
   ]);
 
   // Cartão do mês fora das abas: não re-renderiza ao trocar.
@@ -442,7 +423,6 @@ export function FinanceOverview({
     () => (
       <div className="min-w-0">
         <AccountBalances />
-        <BankFreshness />
       </div>
     ),
     [],
@@ -453,12 +433,7 @@ export function FinanceOverview({
         <ExpenseEntryDialog
           cards={sortedCards}
           onClose={() => setEntryOpen(false)}
-          onSaved={(entry) => {
-            setEntries((previous) => [entry, ...previous]);
-            setReady(true);
-            // Atualiza o cartão do mês também.
-            void refreshWidgetsOnce();
-          }}
+          onSaved={() => void reload()}
         />
       )}
       {selectedEntry && (
@@ -560,7 +535,7 @@ export function FinanceOverview({
             {ready ? (
               <>
                 {recapInvite}
-                <ReviewTeaser entries={recorded} />
+                <ReviewTeaser entries={entries} />
                 <section className="overflow-hidden rounded-3xl border bg-card">
                   {tabPages[1]}
                 </section>
@@ -587,7 +562,7 @@ export function FinanceOverview({
           ) : (
             <>
               {recapInvite}
-              <ReviewTeaser entries={recorded} />
+              <ReviewTeaser entries={entries} />
               {/* Abas em pílula: a pílula clara desliza com o dedo, junto com as
                   páginas (swipe-pager.tsx). Sem vidro. */}
               <div className="min-w-0">
@@ -656,10 +631,17 @@ export function FinanceOverview({
                     </span>
                   </TabsList>
                 </Tabs>
-                <div className="mt-3 rounded-3xl border bg-card">
+                <div className="mt-3">
                   <SwipePager
+                    // Um cartão por aba: a fileira tem a altura da mais alta,
+                    // e a mais curta termina no próprio cartão.
+                    pageClassName="rounded-3xl border bg-card"
                     index={HOME_TABS.indexOf(tab)}
-                    onChange={(index) => setTab(HOME_TABS[index])}
+                    // A fileira já parou: o React atualiza aos poucos, sem
+                    // segurar um quadro inteiro.
+                    onChange={(index) =>
+                      startTransition(() => setTab(HOME_TABS[index]))
+                    }
                     onPlace={placeTabs}
                     ref={pager}
                     pages={tabPages}

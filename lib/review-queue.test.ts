@@ -17,8 +17,7 @@ const entry = (
   category,
   account: 'Nubank',
   occurred_at: `${day}T15:00:00Z`,
-  source: 'pluggy',
-  external_id: null,
+  source: 'manual',
   created_at: '',
   updated_at: '',
 });

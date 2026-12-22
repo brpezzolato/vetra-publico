@@ -26,8 +26,7 @@ const e = (
   occurred_at: date,
   created_at: date,
   updated_at: date,
-  source: 'apple_shortcuts',
-  external_id: null,
+  source: 'manual',
   ...extra,
 });
 describe('expense assistant', () => {
@@ -80,6 +79,22 @@ describe('expense assistant', () => {
       e('b', first.occurred_at, '10', { entry_type: 'income' }),
     ])
       expect(duplicatePairs([first, second])).toHaveLength(0);
+  });
+  it('não acusa parcelas diferentes da mesma compra, só a mesma parcela repetida', () => {
+    const at = '2026-12-18T17:15:00Z';
+    const part = (id: string, n: number, group = 'g') =>
+      e(id, at, '103.63', {
+        installment_group_id: group,
+        installment_number: n,
+        installment_total: 3,
+      });
+    expect(
+      duplicatePairs([part('a', 1), part('b', 2), part('c', 3)]),
+    ).toHaveLength(0);
+    expect(
+      duplicatePairs([part('a', 1), part('b', 1)]).map((p) => p.key),
+    ).toEqual(['a:b']);
+    expect(duplicatePairs([part('a', 1), part('b', 2, 'h')])).toHaveLength(1);
   });
   it('requires three similar monthly payments', () => {
     const list = [

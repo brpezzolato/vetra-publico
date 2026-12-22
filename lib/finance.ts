@@ -1,10 +1,12 @@
+import { dateFormat } from '@/lib/intl-cache';
 import Decimal from 'decimal.js';
-import type {
-  BankEarningCredit,
-  DailyRate,
-  PiggyBank,
-  SnapshotRow,
-  TransactionRow,
+import {
+  productRules,
+  type BankEarningCredit,
+  type DailyRate,
+  type PiggyBank,
+  type SnapshotRow,
+  type TransactionRow,
 } from './domain';
 import {
   isFinancialBusinessDay,
@@ -97,19 +99,32 @@ export const IOF_RATES = [
   '.06',
   '.03',
 ];
-const saoPauloDateFormatter = new Intl.DateTimeFormat('en-US', {
+const saoPauloDateFormatter = dateFormat('en-US', {
   timeZone: 'America/Sao_Paulo',
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
 });
+// Atalho: de 04h a 23h59 UTC o dia em São Paulo (UTC−3, ou −2 no antigo
+// horário de verão) é o mesmo do UTC, e é aí que caem as datas do cálculo
+// (meio-dia UTC). O formatador fica para a madrugada UTC. `formatToParts` a
+// cada dia do CDI era o que mais pesava no cálculo dos cofrinhos (09/12/2026).
 export const isoDate = (date: Date) => {
+  if (date.getUTCHours() >= 4) {
+    const iso = date.toISOString();
+    if (iso.length === 24) return iso.slice(0, 10);
+  }
   const parts = saoPauloDateFormatter.formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value ?? '';
   return `${part('year')}-${part('month')}-${part('day')}`;
 };
+// Datas já validadas: o instante, e cada chamada ganha um Date novo (quem
+// chama pode mexer nele com setUTCDate).
+const parsedDates = new Map<string, number>();
 export const parseDate = (date: string) => {
+  const known = parsedDates.get(date);
+  if (known !== undefined) return new Date(known);
   const day = date.slice(0, 10);
   const parsedDay = new Date(`${day}T12:00:00Z`);
   if (
@@ -118,11 +133,16 @@ export const parseDate = (date: string) => {
     parsedDay.toISOString().slice(0, 10) !== day
   )
     throw new Error('Data financeira inválida.');
-  if (date.length === 10) return parsedDay;
-  const instant = new Date(date);
-  if (!Number.isFinite(instant.getTime()))
-    throw new Error('Horário financeiro inválido.');
-  return new Date(`${isoDate(instant)}T12:00:00Z`);
+  let result = parsedDay;
+  if (date.length !== 10) {
+    const instant = new Date(date);
+    if (!Number.isFinite(instant.getTime()))
+      throw new Error('Horário financeiro inválido.');
+    result = new Date(`${isoDate(instant)}T12:00:00Z`);
+  }
+  if (parsedDates.size > 50_000) parsedDates.clear();
+  parsedDates.set(date, result.getTime());
+  return new Date(result.getTime());
 };
 export const calendarDays = (from: Date, to: Date) =>
   Math.max(0, Math.floor((to.getTime() - from.getTime()) / 86400000));
@@ -193,7 +213,8 @@ export function earningCreditDate(
 ) {
   if (!calendar.isBusinessDay(rateDate))
     throw new Error('Competência CDI fora de dia útil.');
-  if (bank === 'Mercado Pago') return calendar.move(rateDate, 1);
+  if (productRules(bank).creditSchedule === 'next-business-day')
+    return calendar.move(rateDate, 1);
   const result = new Date(rateDate);
   do result.setUTCDate(result.getUTCDate() + 1);
   while (
@@ -274,19 +295,14 @@ export function iofExemptionAt(occurredAt: string) {
   date.setUTCDate(date.getUTCDate() + 30);
   return new Date(`${isoDate(date)}T00:00:00-03:00`);
 }
-/**
- * Atraso, em dias úteis, com que o produto aplica o CDI. O MP usa o CDI de
- * dois dias úteis antes (confirmado no corte do Copom de 16/09/2026).
- */
-export const CDI_LAG_BUSINESS_DAYS = 2;
-
+/** Atraso, em dias úteis, com que o produto aplica o CDI (domain.ts). */
 export const defaultCdiLag = (bank: Pick<PiggyBank, 'bank'>) =>
-  bank.bank === 'Mercado Pago' ? CDI_LAG_BUSINESS_DAYS : 0;
+  productRules(bank.bank).cdiLagBusinessDays;
 
-/** O cofrinho isento de IOF do MP credita já líquido de IR. */
-export const creditsArriveNet = (bank: Pick<PiggyBank, 'bank' | 'iof_rule'>) =>
-  bank.bank === 'Mercado Pago' &&
-  bank.iof_rule.toLowerCase().includes('isento');
+/** Cofrinho que credita já líquido de IR, conciliado crédito a crédito. */
+export const creditsArriveNet = (
+  bank: Pick<PiggyBank, 'bank' | 'iof_exempt'>,
+) => productRules(bank.bank).creditsNetWhenIofExempt && bank.iof_exempt;
 
 type WorkingLot = {
   transaction: TransactionRow;
@@ -352,7 +368,7 @@ function lotValues(
     ? taxableProfit.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
     : taxableProfit;
   const rawIof =
-    bank.iof_rule.toLowerCase().includes('isento') || age >= 30
+    bank.iof_exempt || age >= 30
       ? new Decimal(0)
       : fiscalGrossProfit.mul(IOF_RATES[Math.max(0, age)] ?? 0);
   let iof = nubankTurbo
@@ -395,7 +411,37 @@ function lotValues(
   };
 }
 
+type CalculateOptions = Parameters<typeof calculateUncached>[3];
+type CalculateResult = ReturnType<typeof calculateUncached>;
+// O mesmo cofrinho, CDI e instante (ao minuto) dão o mesmo resultado: home,
+// resumo, retrospectiva e cofrinhos chamavam o motor de novo a cada
+// renderização (09/12/2026). A série vai pela identidade; o banco pelo
+// conteúdo (pequeno), porque há quem o altere e chame de novo.
+const calculated = new WeakMap<DailyRate[], Map<string, CalculateResult>>();
+const minute = (date: Date) => Math.floor(date.getTime() / 60_000);
 export function calculate(
+  bank: PiggyBank,
+  rates: DailyRate[],
+  asOf = new Date(),
+  options: CalculateOptions = {},
+): CalculateResult {
+  const key = JSON.stringify([
+    minute(asOf),
+    minute(options.now ?? new Date()),
+    { ...options, now: undefined },
+    bank,
+  ]);
+  let results = calculated.get(rates);
+  if (!results) calculated.set(rates, (results = new Map()));
+  const known = results.get(key);
+  if (known) return known;
+  const result = calculateUncached(bank, rates, asOf, options);
+  if (results.size > 100) results.clear();
+  results.set(key, result);
+  return result;
+}
+
+function calculateUncached(
   bank: PiggyBank,
   rates: DailyRate[],
   asOf = new Date(),
@@ -480,14 +526,11 @@ export function calculate(
         a.created_at.localeCompare(b.created_at) ||
         a.id.localeCompare(b.id),
     );
-  // Só o cofrinho isento do MP é conciliado assim; RDB não mexe nos lotes do Nubank.
+  // Só o cofrinho que credita líquido é conciliado assim; RDB não mexe nos lotes do Nubank.
   const creditIds = new Map<string, string>();
   const creditsByInstant = new Map<number, BankEarningCredit>();
   const ignoredEarningCreditIds: string[] = [];
-  if (
-    bank.bank === 'Mercado Pago' &&
-    bank.iof_rule.toLowerCase().includes('isento')
-  ) {
+  if (creditsArriveNet(bank)) {
     for (const credit of bank.earningCredits ?? []) {
       if (credit.piggy_bank_id !== bank.id || credit.user_id !== bank.user_id)
         throw new Error('Crédito de rendimento pertence a outro cofrinho.');
@@ -587,12 +630,20 @@ export function calculate(
   const creditsByDay = new Map<string, BankEarningCredit[]>();
   for (const credit of credits) {
     const day = isoDate(parseDate(credit.occurred_at));
-    creditsByDay.set(day, [...(creditsByDay.get(day) ?? []), credit]);
+    {
+      const list = creditsByDay.get(day);
+      if (list) list.push(credit);
+      else creditsByDay.set(day, [credit]);
+    }
   }
   const eventsByDay = new Map<string, TransactionRow[]>();
   for (const event of events) {
     const day = isoDate(parseDate(event.occurred_at));
-    eventsByDay.set(day, [...(eventsByDay.get(day) ?? []), event]);
+    {
+      const list = eventsByDay.get(day);
+      if (list) list.push(event);
+      else eventsByDay.set(day, [event]);
+    }
   }
   const settledAt = (date: Date) => {
     const values = working.map((lot) =>
@@ -676,7 +727,7 @@ export function calculate(
       : rateDatesCreditedOn(bank.bank, cursor, calendar);
     const creditedRates = creditedRateDates.map((sourceDate) => {
       const rateDate = isoDate(sourceDate);
-      // CDI de qual dia paga este dia. Ver CDI_LAG_BUSINESS_DAYS.
+      // CDI de qual dia paga este dia. Ver `cdiLagBusinessDays` em domain.ts.
       const lag = options.cdiLagBusinessDays ?? defaultCdiLag(bank);
       const lagged = lag ? calendar.move(sourceDate, -lag) : sourceDate;
       // Série curta sem dia anterior: usa o CDI do próprio dia.
@@ -750,7 +801,7 @@ export function calculate(
       if (!growth.gt(0)) return;
       const age = calendarDays(parseDate(lot.transaction.occurred_at), cursor);
       const iofDue =
-        bank.iof_rule.toLowerCase().includes('isento') || age >= 30
+        bank.iof_exempt || age >= 30
           ? new Decimal(0)
           : growth.mul(IOF_RATES[Math.max(0, age)] ?? 0);
       const taxDue =

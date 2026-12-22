@@ -18,8 +18,7 @@ const income = (
     category: 'Salário',
     account: 'Renda',
     occurred_at: `${day}T15:00:00Z`,
-    source: 'pluggy',
-    external_id: id,
+    source: 'manual',
     created_at: '',
     updated_at: '',
     ...extra,
@@ -49,7 +48,7 @@ describe('mês em que a renda conta', () => {
     );
   });
 
-  it('fora das contas e estorno não entram; o depósito do Flash entra', () => {
+  it('fora das contas e estorno não entram; o depósito do vale entra', () => {
     expect(
       incomeIn(
         [
@@ -60,14 +59,14 @@ describe('mês em que a renda conta', () => {
             category: 'Estorno',
             account: 'Nubank',
           }),
-          income('flash', 'Depósito Flash · Alimentação', '2026-09-22', 960, {
-            account: 'Flash',
+          income('vale', 'Depósito Vale · Alimentação', '2026-09-22', 960, {
+            account: 'Vale',
             category: 'Alimentação',
           }),
         ],
         '2026-09',
       ).map((entry) => entry.id),
-    ).toEqual(['flash']);
+    ).toEqual(['vale']);
   });
 
   it('o salário é reconhecido pela categoria, com qualquer nome', () => {

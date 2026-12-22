@@ -1,6 +1,7 @@
+import { dateFormat } from '@/lib/intl-cache';
 // Extrato de rendimentos pelo saldo do banco: rendimento do dia = saldo −
 // saldo anterior − movimentos. Sem estimativa do motor.
-// A Pluggy só entrega a posição do dia; com mais de um dia útil entre dois
+// O banco só mostra a posição do dia; com mais de um dia útil entre dois
 // saldos, o rendimento é dividido pelos dias úteis, proporcional ao CDI
 // (o total não muda; a linha avisa que a divisão é estimada).
 import Decimal from 'decimal.js';
@@ -12,7 +13,7 @@ const TIME_ZONE = 'America/Sao_Paulo';
 const day = (iso: string) =>
   iso.length === 10
     ? iso
-    : new Intl.DateTimeFormat('en-CA', {
+    : dateFormat('en-CA', {
         timeZone: TIME_ZONE,
         year: 'numeric',
         month: '2-digit',
@@ -71,7 +72,7 @@ function split(amount: Decimal, weights: Decimal[]) {
 }
 
 /**
- * Quanto somar ao saldo do banco para valer como fechamento do dia. A Pluggy
+ * Quanto somar ao saldo do banco para valer como fechamento do dia. O banco
  * pode mandar o resgate antes de atualizar o saldo da reserva (Mercado Pago,
  * 03/11: saldo de 4.207,56 já com os saques de 100 e 4.107,56 no extrato).
  * Se a diferença para o fechamento modelado não cabe num dia de rendimento e

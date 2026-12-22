@@ -1,8 +1,9 @@
+import { dateFormat } from '@/lib/intl-cache';
 import { normalizeBcbRates, type BcbRate } from '@/lib/cdi';
 import type { DailyRate } from '@/lib/domain';
 
 const toBcbDate = (date: Date) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     timeZone: 'America/Sao_Paulo',
     day: '2-digit',
     month: '2-digit',
@@ -10,7 +11,7 @@ const toBcbDate = (date: Date) =>
   }).format(date);
 
 /**
- * CDI (SGS 12) direto do BC, no servidor (/api/cdi e Vetra AI). Dez anos com
+ * CDI (SGS 12) direto do BC, no servidor (/api/cdi). Dez anos com
  * cache longo + últimos 30 dias com cache curto. Lança se as duas falharem.
  */
 export async function fetchCdiRates(): Promise<{

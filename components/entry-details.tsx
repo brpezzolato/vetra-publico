@@ -1,5 +1,6 @@
 'use client';
 
+import { dateFormat } from '@/lib/intl-cache';
 import { useMemo, useState } from 'react';
 import Decimal from 'decimal.js';
 import type { FinancialEntry } from '@/lib/financial-tracker';
@@ -40,11 +41,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Private } from '@/components/private-value';
-import { merchantKey, normalizeMerchant } from '@/lib/merchant-names';
+import { normalizeMerchant } from '@/lib/merchant-names';
 import { fullAmount, isSplit } from '@/lib/entry-share';
 import { MerchantAliasDialog } from '@/components/merchant-alias-dialog';
 import { refreshMountedWidgets } from '@/lib/manual-refresh';
 import { money } from '@/lib/money';
+import { momentOf } from '@/lib/entry-moment';
 
 const moneyInput = (value: string) => {
   const digits = value.replace(/\D/g, '').slice(0, 15);
@@ -52,7 +54,7 @@ const moneyInput = (value: string) => {
 };
 
 function saoLocalDateTime(value: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  const parts = dateFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
     year: 'numeric',
     month: '2-digit',
@@ -118,10 +120,8 @@ export function EntryDetails({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [creatingRule, setCreatingRule] = useState(false);
   const categories = [...new Set([entry.category, ...EXPENSE_CATEGORIES])];
-  const paymentOptions: { account: string; bankId: PaymentMethodId }[] = [
-    ...cards.map((card) => ({ account: card.account, bankId: card.bank_id })),
-    { account: 'Pix', bankId: 'pix' },
-  ];
+  const paymentOptions: { account: string; bankId: PaymentMethodId }[] =
+    cards.map((card) => ({ account: card.account, bankId: card.bank_id }));
   if (!paymentOptions.some((option) => option.account === entry.account))
     paymentOptions.unshift({
       account: entry.account,
@@ -140,7 +140,7 @@ export function EntryDetails({
       return setError('Informe uma descrição e um valor positivo.');
     if (split && entry.entry_type === 'expense' && share.gt(value))
       return setError('A sua parte não pode passar do valor da compra.');
-    if (!selectedPayment) return setError('Escolha um cartão ou Pix.');
+    if (!selectedPayment) return setError('Escolha um cartão ou conta.');
     setBusy(true);
     setError('');
     // Edited purchases get the place's one name; income keeps what was typed.
@@ -156,11 +156,12 @@ export function EntryDetails({
           description: name,
           category,
           account: selectedPayment.account,
-          occurred_at: new Date(`${occurredAt}:00-03:00`).toISOString(),
-          // A data que o usuário acertou vale mais que a do banco.
-          ...(occurredAt !== saoLocalDateTime(entry.occurred_at) && {
-            date_edited: true,
-          }),
+          // Hora intocada mantém os segundos: é o que põe o lançamento antes ou
+          // depois do saldo informado da conta.
+          occurred_at:
+            occurredAt === saoLocalDateTime(entry.occurred_at)
+              ? entry.occurred_at
+              : momentOf(occurredAt, true),
           notes: notes.trim(),
           excluded_from_totals: excluded,
           excluded_from_daily:
@@ -181,14 +182,19 @@ export function EntryDetails({
         category !== 'Outros' &&
         (category !== entry.category || name !== entry.description)
       ) {
-        await supabase.from('merchant_rules').upsert(
-          {
-            user_id: entry.user_id,
-            merchant: name.toLocaleLowerCase('pt-BR'),
-            category,
-          },
-          { onConflict: 'user_id,merchant' },
-        );
+        // A regra da loja vai por trás: o lançamento já está salvo e o
+        // diálogo não precisa esperar outra ida ao banco.
+        void supabase
+          .from('merchant_rules')
+          .upsert(
+            {
+              user_id: entry.user_id,
+              merchant: name.toLocaleLowerCase('pt-BR'),
+              category,
+            },
+            { onConflict: 'user_id,merchant' },
+          )
+          .then(() => undefined);
       }
       onSaved(data as FinancialEntry);
       onClose();
@@ -245,14 +251,6 @@ export function EntryDetails({
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
-              {entry.bank_description &&
-                merchantKey(entry.bank_description) !==
-                  merchantKey(description) && (
-                  <span className="text-xs text-muted-foreground">
-                    No banco: {entry.bank_description}. As próximas compras
-                    desse lugar chegam com o nome que estiver aqui.
-                  </span>
-                )}
             </label>
             <div className="grid min-w-0 gap-3 sm:grid-cols-2">
               <label
@@ -366,7 +364,7 @@ export function EntryDetails({
             {/* Dividida: a fatura segue cheia; os gastos usam a parte do usuário. */}
             {entry.entry_type === 'expense' && (
               <div className="grid gap-3 rounded-2xl border p-3">
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center justify-between gap-4">
                   <label htmlFor="detail-split" className="grid gap-1 text-sm">
                     Dividi esta compra
                     <span className="text-xs text-muted-foreground">
@@ -470,7 +468,7 @@ export function EntryDetails({
             )}
             {/* Gasto de outra pessoa sai das contas, mas continua na fatura. */}
             {/* Numa entrada, o interruptor decide se conta no "Entrou". */}
-            <div className="flex items-start justify-between gap-4 rounded-2xl border p-3">
+            <div className="flex items-center justify-between gap-4 rounded-2xl border p-3">
               {entry.entry_type === 'income' ? (
                 <label htmlFor="detail-excluded" className="grid gap-1 text-sm">
                   Não contar no que entrou
@@ -484,7 +482,7 @@ export function EntryDetails({
                   Não contar nos meus gastos
                   <span className="text-xs text-muted-foreground">
                     Continua na fatura, mas sai do resumo, dos gráficos, do
-                    calendário e do Vetra AI.
+                    calendário.
                   </span>
                 </label>
               )}
@@ -496,7 +494,7 @@ export function EntryDetails({
             </div>
             {/* Presente ou gasto extraordinário: conta no mês, não no valor do dia. */}
             {entry.entry_type === 'expense' && !excluded && (
-              <div className="flex items-start justify-between gap-4 rounded-2xl border p-3">
+              <div className="flex items-center justify-between gap-4 rounded-2xl border p-3">
                 <label
                   htmlFor="detail-out-of-daily"
                   className="grid gap-1 text-sm"
@@ -526,16 +524,6 @@ export function EntryDetails({
                 Criar regra a partir desta compra
               </Button>
             )}
-            <p className="text-xs text-muted-foreground">
-              Origem:{' '}
-              {entry.source === 'apple_shortcuts'
-                ? 'Apple Atalhos'
-                : entry.source === 'pluggy'
-                  ? 'banco (Pluggy)'
-                  : entry.source === 'benefit_statement'
-                    ? 'extrato da Flash'
-                    : 'registro manual'}
-            </p>
           </div>
           {error && (
             <p role="alert" className="mb-3 text-sm text-destructive">

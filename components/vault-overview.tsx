@@ -1,9 +1,12 @@
 'use client';
+
+import { dateFormat } from '@/lib/intl-cache';
 // Rendimento, gráfico e resumo da tela dos cofrinhos (vetra-dashboard.tsx).
 
 import Decimal from 'decimal.js';
-import { Landmark } from 'lucide-react';
-import { bankPolicy, type DailyRate, type PiggyBank } from '@/lib/domain';
+import { Landmark, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { bankColor, type DailyRate, type PiggyBank } from '@/lib/domain';
 import type { ClosedSummary, MonthYield } from '@/lib/vault-history';
 import {
   buildPortfolioSeries as portfolioSeries,
@@ -20,8 +23,14 @@ import { shortDate } from '@/lib/vault-display';
 
 const SAO_PAULO_TIME_ZONE = 'America/Sao_Paulo';
 
+/** "+R$ 1,20" ou "−R$ 0,32". */
+const signed = (value: Decimal.Value) => {
+  const amount = new Decimal(value).toDecimalPlaces(2);
+  return `${amount.lt(0) ? '−' : '+'}${money(amount.abs())}`;
+};
+
 export const monthLabel = (month: string) => {
-  const label = new Intl.DateTimeFormat('pt-BR', {
+  const label = dateFormat('pt-BR', {
     month: 'long',
     year: 'numeric',
     timeZone: SAO_PAULO_TIME_ZONE,
@@ -46,7 +55,7 @@ export function YieldOverview({
           QUANTO VOCÊ JÁ GANHOU
         </h2>
         <p className="text-sm font-medium tabular-nums">
-          <Private>+ {money(total)}</Private>
+          <Private>{signed(total)}</Private>
         </p>
       </div>
       <dl className="mt-1 divide-y divide-border/40 text-xs">
@@ -57,7 +66,7 @@ export function YieldOverview({
           >
             <dt className="text-muted-foreground">{monthLabel(item.month)}</dt>
             <dd className="tabular-nums">
-              <Private>+ {money(item.total)}</Private>
+              <Private>{signed(item.total)}</Private>
             </dd>
           </div>
         ))}
@@ -77,7 +86,7 @@ export function YieldOverview({
                   {item.label} · {item.detail.toLowerCase()}
                 </span>
                 <span className="shrink-0 tabular-nums">
-                  <Private>+ {money(item.total)}</Private>
+                  <Private>{signed(item.total)}</Private>
                 </span>
               </li>
             ))}
@@ -88,16 +97,20 @@ export function YieldOverview({
   );
 }
 
-export function Empty() {
+export function Empty({ onAdd }: { onAdd: () => void }) {
   return (
     <section className="grid min-h-[360px] place-items-center rounded-3xl border bg-card p-8 text-center">
       <div>
         <Landmark className="mx-auto size-7" />
         <h2 className="mt-4 text-xl font-semibold">Nenhum cofrinho ainda</h2>
         <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-          Os cofrinhos vêm do banco: aparecem aqui sozinhos na próxima
-          sincronização.
+          Caixinha, porquinho, CDB com liquidez: cadastre onde você guarda
+          dinheiro e veja quanto rende por dia.
         </p>
+        <Button variant="glass" className="mt-5" onClick={onAdd}>
+          <Plus />
+          Novo cofrinho
+        </Button>
       </div>
     </section>
   );
@@ -121,7 +134,7 @@ export function PeriodMetric({
   value,
 }: {
   label: string;
-  value: string;
+  value: Decimal.Value;
 }) {
   return (
     <div className="min-w-0 rounded-2xl border bg-card p-3 sm:p-4">
@@ -132,7 +145,7 @@ export function PeriodMetric({
         data-private-value
         className="mt-2 truncate text-xs font-semibold sm:text-base"
       >
-        +{value}
+        {signed(value)}
       </p>
     </div>
   );
@@ -181,10 +194,12 @@ export function PortfolioChart({
     <section className="mb-7 overflow-hidden rounded-3xl bg-hero p-5 text-hero-foreground sm:p-6 md:p-8">
       <p className="text-xs text-hero-foreground/55">{label}</p>
       <p className="mt-2 text-3xl font-semibold">
-        <Private>+{money(todayGain)}</Private>
+        <Private>{signed(todayGain)}</Private>
       </p>
       <p className="mt-1 text-sm text-hero-foreground/55">
-        {series.points[TODAY].projected ? 'Previsto para hoje' : 'Rendeu hoje'}{' '}
+        {series.points[TODAY].projected
+          ? 'Rendimento previsto para hoje'
+          : 'Rendeu hoje'}{' '}
         · saldo <Private>{money(total)}</Private>
       </p>
 
@@ -222,7 +237,7 @@ export function PortfolioChart({
                       {row.projected && ' · previsto'}
                     </span>
                     <span>
-                      <Private>+{money(row.gain)}</Private>
+                      <Private>{signed(row.gain)}</Private>
                       {row.weekend && ' (com o fim de semana)'}
                     </span>
                   </PopoverContent>
@@ -237,14 +252,6 @@ export function PortfolioChart({
           );
         })}
       </div>
-
-      <p className="mt-5 text-xs text-hero-foreground/55">
-        Próximos 7 dias úteis:{' '}
-        <span className="font-medium text-hero-foreground">
-          <Private>+{money(series.projectedGain)}</Private>
-        </span>{' '}
-        previsto
-      </p>
     </section>
   );
 }
@@ -285,7 +292,7 @@ export function Summary({
                     className="h-full rounded-full"
                     style={{
                       width: `${share.toNumber()}%`,
-                      background: bankPolicy(bank.bank).color,
+                      background: bankColor(bank.bank),
                     }}
                   />
                 </div>

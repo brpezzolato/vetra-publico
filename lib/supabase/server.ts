@@ -1,10 +1,32 @@
 import { connection } from 'next/server';
-import { demoClient } from '@/lib/demo/demo-client';
+import { createServerClient } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { DEMO_MODE, demoClient } from '@/lib/demo/demo-client';
 
-// Protótipo: sem banco de dados. Tudo vem de lib/demo, em memória.
-// `connection()`: como o cliente real (que lê cookies), só roda no pedido;
-// sem isso o cacheComponents tenta pré-renderizar e tropeça em `new Date()`.
 export async function createClient() {
-  await connection();
-  return demoClient();
+  if (DEMO_MODE) {
+    // Sem cookies, o Next tentaria pré-renderizar a tela.
+    await connection();
+    return demoClient();
+  }
+  const cookieStore = await cookies();
+
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    {
+      cookies: {
+        getAll: () => cookieStore.getAll(),
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options),
+            );
+          } catch {
+            // Server Components cannot write cookies; middleware refreshes sessions.
+          }
+        },
+      },
+    },
+  );
 }

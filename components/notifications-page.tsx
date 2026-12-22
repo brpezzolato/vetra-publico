@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   Archive,
   ArchiveRestore,
+  BellOff,
   CheckCheck,
   ExternalLink,
   Mail,
@@ -37,10 +38,11 @@ import {
 import {
   noticeTarget,
   noticeIcon,
-  noticeWhen,
+  noticeTime,
   type Notice,
 } from '@/lib/notifications';
 import { cn } from '@/lib/utils';
+import { GroupedRow, GroupedSection, RowIcon } from '@/components/grouped-list';
 
 /* Central de notificações (aberta pelo sininho): filtro e, por notificação,
    lida/não lida, arquivar, abrir e excluir. Arquivada sai do sininho. */
@@ -54,6 +56,36 @@ const FILTERS: { value: Filter; label: string }[] = [
 ];
 
 const LIMIT = 200;
+
+/** Hoje, Ontem, dia da semana (últimos 7 dias) ou a data. */
+function dayLabel(iso: string, today = new Date()) {
+  const day = new Date(iso);
+  const start = (date: Date) =>
+    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diff = Math.round((start(today) - start(day)) / 86_400_000);
+  if (diff <= 0) return 'Hoje';
+  if (diff === 1) return 'Ontem';
+  if (diff < 7) {
+    const weekday = day.toLocaleDateString('pt-BR', { weekday: 'long' });
+    return weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  }
+  return day.toLocaleDateString('pt-BR', {
+    day: 'numeric',
+    month: 'long',
+    ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+  });
+}
+
+function groupByDay(items: Notice[]) {
+  const sections: { label: string; items: Notice[] }[] = [];
+  for (const notice of items) {
+    const label = dayLabel(notice.created_at);
+    const last = sections.at(-1);
+    if (last?.label === label) last.items.push(notice);
+    else sections.push({ label, items: [notice] });
+  }
+  return sections;
+}
 
 /** Avisa o sininho para recontar. */
 const ping = () => window.dispatchEvent(new Event('vetra:notifications'));
@@ -143,17 +175,81 @@ export function NotificationsPage() {
   const now = () => new Date().toISOString();
   const unreadIds = items.filter((n) => !n.read_at).map((n) => n.id);
 
+  // Por dia, como a Central de Notificações do iPhone.
+  const sections = groupByDay(items);
+
+  const open = (notice: Notice) => {
+    const target = noticeTarget(notice);
+    if (!notice.read_at) void patch([notice.id], { read_at: now() });
+    if (target) router.push(target);
+  };
+
   return (
     <main className="min-h-screen bg-background text-foreground">
       <AppHeader onRefresh={() => window.location.reload()} />
-      <div className="app-container mx-auto max-w-2xl py-6 md:py-9">
-        <NavigationBackButton fallback="/" className="mb-5" />
-        <h1 className="text-2xl font-semibold tracking-tight">Notificações</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Avisos do seu dinheiro e dos seus bancos.
-        </p>
+      <div className="app-container mx-auto max-w-2xl pt-4 pb-28 md:py-9">
+        <NavigationBackButton fallback="/" className="mb-4" />
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[34px] leading-none font-bold tracking-[-0.02em]">
+              Notificações
+            </h1>
+            <p className="mt-2 text-[15px] text-muted-foreground">
+              {!loaded
+                ? 'Carregando…'
+                : filter === 'archived'
+                  ? `${items.length} arquivada${items.length === 1 ? '' : 's'}`
+                  : unreadIds.length
+                    ? `${unreadIds.length} não lida${unreadIds.length === 1 ? '' : 's'}`
+                    : 'Tudo lido'}
+            </p>
+          </div>
+          {/* Ações em massa num menu só: a tela fica limpa. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="glass"
+                  size="icon"
+                  className="size-11 shrink-0"
+                  aria-label="Mais ações"
+                  disabled={busy || !items.length}
+                />
+              }
+            >
+              <MoreHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              {filter !== 'archived' && (
+                <DropdownMenuItem
+                  disabled={!unreadIds.length}
+                  onClick={() => void patch(unreadIds, { read_at: now() })}
+                >
+                  <CheckCheck />
+                  Marcar todas como lidas
+                </DropdownMenuItem>
+              )}
+              {/* Como antes: "Excluir todas" só no filtro Todas (apaga
+                  também as lidas), "Esvaziar" só nas arquivadas. */}
+              {filter === 'all' && <DropdownMenuSeparator />}
+              {filter !== 'unread' && (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() =>
+                    setConfirm(filter === 'archived' ? 'archived' : 'all')
+                  }
+                >
+                  <Trash2 />
+                  {filter === 'archived'
+                    ? 'Esvaziar arquivadas'
+                    : 'Excluir todas'}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
 
-        <div className="mt-5 flex flex-wrap items-center gap-2">
+        <div className="mt-5 flex gap-2">
           {FILTERS.map((option) => (
             <Button
               key={option.value}
@@ -168,40 +264,6 @@ export function NotificationsPage() {
               {option.label}
             </Button>
           ))}
-          <span className="flex-1" />
-          {filter !== 'archived' && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || !unreadIds.length}
-              onClick={() => void patch(unreadIds, { read_at: now() })}
-            >
-              <CheckCheck className="size-4" />
-              Marcar todas como lidas
-            </Button>
-          )}
-          {filter === 'all' && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || !items.length}
-              onClick={() => setConfirm('all')}
-            >
-              <Trash2 className="size-4" />
-              Excluir todas
-            </Button>
-          )}
-          {filter === 'archived' && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || !items.length}
-              onClick={() => setConfirm('archived')}
-            >
-              <Trash2 className="size-4" />
-              Esvaziar arquivadas
-            </Button>
-          )}
         </div>
 
         {error && (
@@ -210,138 +272,173 @@ export function NotificationsPage() {
           </p>
         )}
 
-        <section className="mt-4 overflow-hidden rounded-3xl border bg-card">
-          {!loaded &&
-            [0, 1, 2, 3].map((row) => (
-              <div
-                key={row}
-                className="flex items-center gap-3 border-b px-4 py-3 last:border-b-0"
-              >
-                <Skeleton className="size-10 shrink-0 rounded-xl" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-4 w-44" />
-                  <Skeleton className="h-3 w-56" />
-                  <Skeleton className="h-3 w-24" />
-                </div>
-              </div>
-            ))}
+        <div className="mt-6">
+          {!loaded && (
+            <GroupedSection>
+              {[0, 1, 2, 3].map((row) => (
+                <GroupedRow
+                  key={row}
+                  icon={<Skeleton className="size-8 rounded-[9px]" />}
+                  title={<Skeleton className="h-4 w-44" />}
+                  subtitle={<Skeleton className="mt-1 h-3 w-56" />}
+                />
+              ))}
+            </GroupedSection>
+          )}
+
           {loaded && !items.length && (
-            <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-              {filter === 'archived'
-                ? 'Nenhuma notificação arquivada.'
-                : filter === 'unread'
-                  ? 'Você está em dia: nenhuma não lida.'
-                  : 'Nenhuma notificação por enquanto.'}
+            <div className="flex flex-col items-center px-6 py-16 text-center">
+              <span className="grid size-16 place-items-center rounded-full bg-muted">
+                {filter === 'archived' ? (
+                  <Archive className="size-7 text-muted-foreground" />
+                ) : (
+                  <BellOff className="size-7 text-muted-foreground" />
+                )}
+              </span>
+              <p className="mt-4 text-[17px] font-semibold">
+                {filter === 'archived'
+                  ? 'Nada arquivado'
+                  : filter === 'unread'
+                    ? 'Você está em dia'
+                    : 'Nenhuma notificação'}
+              </p>
+              <p className="mt-1 max-w-64 text-[15px] text-muted-foreground">
+                {filter === 'archived'
+                  ? 'O que você arquivar aparece aqui.'
+                  : 'Compras, rendimentos e avisos dos bancos aparecem aqui.'}
+              </p>
+            </div>
+          )}
+
+          {loaded &&
+            sections.map((section) => (
+              <GroupedSection key={section.label} title={section.label}>
+                {section.items.map((notice) => {
+                  const Icon = noticeIcon(notice);
+                  const unread = !notice.read_at;
+                  return (
+                    <GroupedRow
+                      key={notice.id}
+                      className="transition-colors duration-100 active:bg-muted/70"
+                      icon={
+                        <span className="relative grid place-items-center self-center">
+                          <RowIcon icon={Icon} />
+                          {unread && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -top-1 -left-1 size-2.5 rounded-full bg-sky-500 ring-2 ring-card"
+                            />
+                          )}
+                        </span>
+                      }
+                      title={
+                        <button
+                          type="button"
+                          aria-label={`${notice.title}${unread ? ' (não lida)' : ''}, ${noticeTime(notice.created_at)}`}
+                          onClick={() => open(notice)}
+                          className="block w-full text-left after:absolute after:inset-0 after:content-['']"
+                        >
+                          <span
+                            className={cn(
+                              'block min-w-0',
+                              unread ? 'font-semibold' : 'font-medium',
+                            )}
+                          >
+                            {notice.title}
+                            {unread && (
+                              <span className="sr-only"> (não lida)</span>
+                            )}
+                          </span>
+                        </button>
+                      }
+                      subtitle={
+                        <span className="block whitespace-pre-line break-words">
+                          {notice.body}
+                        </span>
+                      }
+                      trailing={
+                        <>
+                          <time
+                            dateTime={notice.created_at}
+                            aria-hidden="true"
+                            className="shrink-0 text-[12px] text-muted-foreground tabular-nums"
+                          >
+                            {noticeTime(notice.created_at)}
+                          </time>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="relative z-1 -mr-2 -ml-1 size-9 shrink-0 text-muted-foreground"
+                                  aria-label={`Ações de ${notice.title}`}
+                                  disabled={busy}
+                                />
+                              }
+                            >
+                              <MoreHorizontal />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                              {noticeTarget(notice) && (
+                                <DropdownMenuItem onClick={() => open(notice)}>
+                                  <ExternalLink />
+                                  Abrir
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  void patch([notice.id], {
+                                    read_at: notice.read_at ? null : now(),
+                                  })
+                                }
+                              >
+                                {notice.read_at ? <Mail /> : <MailOpen />}
+                                {notice.read_at
+                                  ? 'Marcar como não lida'
+                                  : 'Marcar como lida'}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  void patch([notice.id], {
+                                    archived_at: notice.archived_at
+                                      ? null
+                                      : now(),
+                                  })
+                                }
+                              >
+                                {notice.archived_at ? (
+                                  <ArchiveRestore />
+                                ) : (
+                                  <Archive />
+                                )}
+                                {notice.archived_at
+                                  ? 'Desarquivar'
+                                  : 'Arquivar'}
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => setConfirm(notice)}
+                              >
+                                <Trash2 />
+                                Excluir
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </>
+                      }
+                    />
+                  );
+                })}
+              </GroupedSection>
+            ))}
+          {items.length >= LIMIT && (
+            <p className="mt-3 px-4 text-[13px] text-muted-foreground">
+              Mostrando as {LIMIT} mais recentes.
             </p>
           )}
-          {loaded &&
-            items.map((notice) => {
-              const Icon = noticeIcon(notice);
-              const target = noticeTarget(notice);
-              return (
-                <article
-                  key={notice.id}
-                  className="flex items-center gap-3 border-b px-4 py-3 last:border-b-0"
-                >
-                  <span className="relative grid size-10 shrink-0 place-items-center rounded-xl bg-muted/70">
-                    <Icon className="size-4 text-muted-foreground" />
-                    {!notice.read_at && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card bg-foreground"
-                      />
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h2
-                      className={cn(
-                        'text-sm leading-snug',
-                        notice.read_at ? 'font-medium' : 'font-semibold',
-                      )}
-                    >
-                      {notice.title}
-                      {!notice.read_at && (
-                        <span className="sr-only"> (não lida)</span>
-                      )}
-                    </h2>
-                    <p className="mt-0.5 text-xs leading-relaxed whitespace-pre-line break-words text-muted-foreground">
-                      {notice.body}
-                    </p>
-                    <time
-                      dateTime={notice.created_at}
-                      className="mt-1 block text-[11px] text-muted-foreground"
-                    >
-                      {noticeWhen(notice.created_at)}
-                    </time>
-                  </div>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-9 shrink-0"
-                          aria-label={`Ações de ${notice.title}`}
-                          disabled={busy}
-                        />
-                      }
-                    >
-                      <MoreHorizontal />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-52">
-                      {target && (
-                        <DropdownMenuItem
-                          onClick={() => {
-                            if (!notice.read_at)
-                              void patch([notice.id], { read_at: now() });
-                            router.push(target);
-                          }}
-                        >
-                          <ExternalLink />
-                          Abrir
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem
-                        onClick={() =>
-                          void patch([notice.id], {
-                            read_at: notice.read_at ? null : now(),
-                          })
-                        }
-                      >
-                        {notice.read_at ? <Mail /> : <MailOpen />}
-                        {notice.read_at
-                          ? 'Marcar como não lida'
-                          : 'Marcar como lida'}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() =>
-                          void patch([notice.id], {
-                            archived_at: notice.archived_at ? null : now(),
-                          })
-                        }
-                      >
-                        {notice.archived_at ? <ArchiveRestore /> : <Archive />}
-                        {notice.archived_at ? 'Desarquivar' : 'Arquivar'}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => setConfirm(notice)}
-                      >
-                        <Trash2 />
-                        Excluir
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </article>
-              );
-            })}
-        </section>
-        {items.length >= LIMIT && (
-          <p className="mt-3 text-xs text-muted-foreground">
-            Mostrando as {LIMIT} mais recentes.
-          </p>
-        )}
+        </div>
       </div>
 
       <AlertDialog

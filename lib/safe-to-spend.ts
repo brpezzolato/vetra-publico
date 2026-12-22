@@ -5,7 +5,7 @@ import type { RecurringExpense } from './expense-insights';
 import { subscriptionDays } from './month-calendar';
 
 /* "Posso gastar R$ X hoje?": por dia, até o último dia útil do mês:
-     (barra "Ainda dá para gastar": saldos, Flash e limites escolhidos)
+     (barra "Ainda dá para gastar": saldos e limites escolhidos)
    − assinaturas que ainda caem até lá
    ÷ dias até lá, contando hoje.
    A fatura NÃO é descontada: o usuário guarda num cofrinho o valor dela.
@@ -79,4 +79,38 @@ export function safeToSpend({
       .toDecimalPlaces(2, Decimal.ROUND_DOWN)
       .toFixed(2),
   };
+}
+
+/**
+ * Assinaturas que saem do "ainda dá para gastar". A cobrada num cartão que
+ * ficou fora da barra é paga pelo limite livre desse cartão, não pelo que
+ * está na barra: sai da conta se o limite livre do
+ * cartão cobre o que ainda falta cobrar nele até o último dia útil. Se não
+ * cobre, as do cartão continuam (melhor avisar a mais que a menos).
+ */
+export function subscriptionsForRoom({
+  today,
+  subscriptions,
+  outsideCards,
+}: {
+  today: string;
+  subscriptions: RecurringExpense[];
+  /** Cartões fora da barra, com o limite livre (`CardLimit.key`). */
+  outsideCards: { key: string; available: number }[];
+}) {
+  const covered = new Set(
+    outsideCards
+      .filter((card) => {
+        const own = subscriptions.filter((item) => item.account === card.key);
+        if (!own.length) return false;
+        const { free } = safeToSpend({
+          today,
+          room: Math.max(card.available, 0),
+          subscriptions: own,
+        });
+        return !new Decimal(free).isNegative();
+      })
+      .map((card) => card.key),
+  );
+  return subscriptions.filter((item) => !covered.has(item.account));
 }

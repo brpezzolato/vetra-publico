@@ -1,120 +1,63 @@
 import Image from 'next/image';
-import { CreditCard } from 'lucide-react';
+import { Wallet } from 'lucide-react';
+import { bankLogoOf } from '@/lib/banks';
 import type { PaymentMethodId } from '@/lib/payment-cards';
 import { cn } from '@/lib/utils';
 
-// Pix as a pre-rendered file (scripts/build-pix-card.mjs) so every tile takes
-// the same single-image path.
-const WALLET_ART = {
-  pix: {
-    src: '/cards/pix-wallet-ui.png',
-  },
-  flash: {
-    src: '/cards/flash-wallet-ui.webp',
-  },
-  itau: {
-    src: '/cards/itau-wallet-ui.webp',
-  },
-  nubank: {
-    src: '/cards/nubank-wallet-ui.webp',
-  },
-  picpay: {
-    src: '/cards/picpay-verde-wallet-ui.webp',
-  },
-  santander: {
-    src: '/cards/santander-wallet-ui.webp',
-  },
-} satisfies Partial<Record<PaymentMethodId, { src: string }>>;
+const SIZES = {
+  xs: { box: 'size-4 rounded-[5px]', px: 16 },
+  sm: { box: 'size-6 rounded-md', px: 24 },
+  /** Redondo, para a pílula de saldo da home. */
+  pill: { box: 'size-9 rounded-full', px: 36 },
+  md: { box: 'size-10 rounded-[11px]', px: 40 },
+  lg: { box: 'size-16 rounded-2xl', px: 64 },
+} as const;
 
-/** Banco sem arte própria: cartão na cor da marca com o logo no canto. */
-const BRAND_TILE = {
-  'mercado-pago': {
-    background: '#ffe600',
-    logo: '/logos/mercado-pago-ui.webp',
-  },
-} satisfies Partial<
-  Record<PaymentMethodId, { background: string; logo: string }>
->;
-
+/**
+ * O logo do banco de um cartão ou conta, num quadrado de cantos arredondados.
+ * Usado em faturas, compras, assinaturas e parcelas. Fora do acervo
+ * (lib/banks.ts), uma carteira neutra.
+ */
 export function PaymentCardIcon({
   bankId,
   large = false,
+  size = large ? 'lg' : 'md',
 }: {
   bankId: PaymentMethodId;
   large?: boolean;
+  size?: keyof typeof SIZES;
 }) {
-  const art = (WALLET_ART as Partial<Record<PaymentMethodId, { src: string }>>)[
-    bankId
-  ];
-  const tile = (
-    BRAND_TILE as Partial<
-      Record<PaymentMethodId, { background: string; logo: string }>
-    >
-  )[bankId];
-  if (!art && tile)
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          'inline-flex shrink-0 aspect-[1071/672]',
-          large ? 'w-32' : 'w-14',
-        )}
-      >
-        <span
-          className="relative block size-full overflow-hidden rounded-[4px]"
-          style={{ background: tile.background }}
-        >
-          <Image
-            src={tile.logo}
-            alt=""
-            aria-hidden="true"
-            width={64}
-            height={64}
-            unoptimized
-            loading="eager"
-            className={cn(
-              'absolute object-contain',
-              large ? 'top-2.5 left-2.5 size-7' : 'top-1 left-1 size-3.5',
-            )}
-          />
-        </span>
-      </span>
-    );
-  if (!art) {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          'flex shrink-0 items-center justify-center rounded-md border bg-muted text-muted-foreground',
-          large ? 'h-20 w-32' : 'h-9 w-14',
-        )}
-      >
-        <CreditCard className={large ? 'size-8' : 'size-5'} />
-      </span>
-    );
-  }
+  const { box, px } = SIZES[size];
+  const logo =
+    bankId === 'pix' ? '/logos/pix-symbol-ui.webp' : bankLogoOf(bankId);
   return (
     <span
+      aria-hidden="true"
       className={cn(
-        'inline-flex shrink-0 aspect-[1071/672]',
-        large ? 'w-32' : 'w-14',
+        'relative grid shrink-0 place-items-center overflow-hidden bg-muted text-muted-foreground',
+        box,
       )}
     >
-      <span className="relative block size-full overflow-hidden rounded-[4px]">
+      {logo ? (
         <Image
-          src={art.src}
+          src={logo}
           alt=""
-          aria-hidden="true"
-          width={384}
-          height={241}
+          width={px}
+          height={px}
           unoptimized
           loading="eager"
-          className={cn(
-            'block h-full w-full object-contain',
-            bankId === 'picpay' && 'scale-[1.025]',
-          )}
+          decoding="sync"
+          className={
+            bankId === 'pix'
+              ? 'size-3/5 object-contain'
+              : 'size-full object-cover'
+          }
         />
-      </span>
+      ) : (
+        <Wallet className="size-1/2" />
+      )}
+      {/* Fio na borda: logo de fundo branco no tema claro e preto no escuro. */}
+      <span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-foreground/10 ring-inset" />
     </span>
   );
 }

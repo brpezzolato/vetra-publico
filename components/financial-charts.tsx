@@ -1,4 +1,6 @@
 'use client';
+
+import { numberFormat } from '@/lib/intl-cache';
 // Gráficos de /graficos (financial-visualizations.tsx): ritmo, dia da
 // semana, mês, parcelas e categorias.
 
@@ -47,7 +49,7 @@ export const config = {
 export const accentFill = 'bg-[#2a78d6] dark:bg-[#3987e5]';
 
 export const percent = (value: number) =>
-  new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(value);
+  numberFormat('pt-BR', { maximumFractionDigits: 0 }).format(value);
 export const dayMonth = (day: string) =>
   `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 /** How a period is named in the selector and in the headline. */

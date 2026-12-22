@@ -1,12 +1,10 @@
 'use client';
-import { useEffect, useState, useRef, useCallback, useTransition } from 'react';
-import { refreshMountedWidgets } from '@/lib/manual-refresh';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import {
   CalendarDays,
   CloudDownload,
-  Wallet,
   Menu,
   RefreshCw,
   Settings,
@@ -28,7 +26,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { bankLogo } from '@/lib/domain';
 import { cn } from '@/lib/utils';
-import { publishSyncProgress } from '@/lib/sync-progress';
+import { refreshMountedWidgets } from '@/lib/manual-refresh';
 import {
   Sheet,
   SheetContent,
@@ -76,13 +74,7 @@ export function AppHeader({
   const [dark, setDark] = useState(true);
   const [banks, setBanks] = useState<BankMenuItem[]>([]);
   const [banksReady, setBanksReady] = useState(false);
-  const [refreshing, startRefresh] = useTransition();
-  const [refreshError, setRefreshError] = useState('');
-  const refreshBusy = useRef(false);
-  // Progresso da atualização vai para o balão do mascote (lib/sync-progress.ts).
-  // Cada etapa diz até onde anda e em quanto tempo (nenhuma informa porcentagem).
-  const advance = (value: number, duration: number, label: string) =>
-    publishSyncProgress({ value, duration, label });
+  const [refreshing, setRefreshing] = useState(false);
   const mobileNavRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   useEffect(() => {
@@ -114,26 +106,6 @@ export function AppHeader({
     }
   }, []);
   useEffect(() => {
-    const preload = () => {
-      for (const src of [
-        '/logos/nubank-ui.webp',
-        '/logos/mercado-pago-ui.webp',
-        '/logos/santander-ui.webp',
-        '/cards/santander-wallet-ui.webp',
-        '/cards/flash-wallet-ui.webp',
-        '/cards/itau-wallet-ui.webp',
-        '/cards/nubank-wallet-ui.webp',
-        '/cards/picpay-verde-wallet-ui.webp',
-        '/cards/pix-wallet-ui.png',
-      ]) {
-        const logo = new window.Image();
-        logo.src = src;
-      }
-    };
-    const idle = window.setTimeout(preload, 1200);
-    return () => window.clearTimeout(idle);
-  }, []);
-  useEffect(() => {
     if (open && !banksReady) void loadBanks();
   }, [open, banksReady, loadBanks]);
   useEffect(() => {
@@ -143,6 +115,17 @@ export function AppHeader({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
+  // Relê a tela e os blocos que carregam sozinhos (contas, faturas, dia).
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    await Promise.allSettled([
+      Promise.resolve().then(onRefresh),
+      refreshMountedWidgets(),
+      loadBanks(true),
+    ]);
+    setRefreshing(false);
+  };
   const bankMenu = () => (
     <div>
       <Link
@@ -237,7 +220,6 @@ export function AppHeader({
       icon: CreditCard,
       children: [
         { href: '/assinaturas', label: 'Assinaturas', icon: Repeat2 },
-        { href: '/beneficios', label: 'Benefícios (Flash)', icon: Wallet },
         { href: '/simulador', label: 'Simulador de compra', icon: Calculator },
         { href: '/cobertura', label: 'Cofrinho × faturas', icon: PiggyBank },
       ],
@@ -332,53 +314,7 @@ export function AppHeader({
               aria-label={refreshing ? 'Atualizando dados' : 'Atualizar dados'}
               aria-busy={refreshing}
               disabled={refreshing}
-              onClick={() => {
-                if (refreshBusy.current) return;
-                refreshBusy.current = true;
-                setRefreshError('');
-                publishSyncProgress({
-                  value: 2,
-                  duration: 0,
-                  label: 'Pedindo atualização aos bancos…',
-                });
-                window.requestAnimationFrame(() =>
-                  advance(45, 45_000, 'Pedindo atualização aos bancos…'),
-                );
-                // A rodada conta do clique (uma linha por clique em /conexoes).
-                const roundStartedAt = new Date().toISOString();
-                startRefresh(async () => {
-                  try {
-                    // Pede ao notebook uma rodada no Meu Pluggy (app/api/pluggy/local).
-                    // Com o limite do dia ou outra na fila, só segue: os dados
-                    // da rodada chegam depois, pelo webhook.
-                    await fetch('/api/pluggy/local', { method: 'POST' }).catch(
-                      () => undefined,
-                    );
-                    advance(85, 15_000, 'Trazendo os dados novos…');
-                    // Depois traz da Pluggy o que o banco já tem. Falha aqui não impede o resto.
-                    await fetch('/api/pluggy/sync', {
-                      method: 'POST',
-                      headers: { 'content-type': 'application/json' },
-                      body: JSON.stringify({ startedAt: roundStartedAt }),
-                    }).catch(() => undefined);
-                    advance(97, 4000, 'Atualizando a tela…');
-                    await Promise.all([
-                      Promise.resolve().then(onRefresh),
-                      refreshMountedWidgets(),
-                      loadBanks(true),
-                    ]);
-                    window.dispatchEvent(new Event('vetra:notifications'));
-                  } catch {
-                    setRefreshError(
-                      'Não foi possível atualizar todos os dados. Tente novamente.',
-                    );
-                  } finally {
-                    refreshBusy.current = false;
-                    advance(100, 250, 'Dados atualizados.');
-                    window.setTimeout(() => publishSyncProgress(null), 2200);
-                  }
-                });
-              }}
+              onClick={() => void refresh()}
             >
               <RefreshCw
                 className={
@@ -506,11 +442,6 @@ export function AppHeader({
           </Sheet>
         </div>
       </div>
-      {refreshError && (
-        <p role="alert" className="app-container pb-2 text-sm text-destructive">
-          {refreshError}
-        </p>
-      )}
     </header>
   );
 }

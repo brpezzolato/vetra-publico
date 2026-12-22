@@ -137,8 +137,8 @@ export function MerchantAliasDialog({
                   : 'Nova regra de nome'}
             </DialogTitle>
             <DialogDescription>
-              As próximas compras com esse nome chegam já com o nome e a
-              categoria certos — do banco, do Atalho ou à mão.
+              As próximas compras que você lançar com esse nome já ficam com o
+              nome e a categoria certos.
             </DialogDescription>
           </DialogHeader>
           <div className="my-5 grid gap-4">
@@ -169,7 +169,7 @@ export function MerchantAliasDialog({
                 </Select>
                 <Input
                   id="alias-pattern"
-                  placeholder="Ex.: 579 - bar"
+                  placeholder="Ex.: padaria central"
                   required
                   maxLength={160}
                   className="h-11"
@@ -228,7 +228,7 @@ export function MerchantAliasDialog({
                 </SelectContent>
               </Select>
             </label>
-            <div className="flex items-start justify-between gap-4 rounded-2xl border p-3">
+            <div className="flex items-center justify-between gap-4 rounded-2xl border p-3">
               <label htmlFor="alias-apply" className="grid gap-1 text-sm">
                 Aplicar às compras que já existem
                 <span className="text-xs text-muted-foreground">

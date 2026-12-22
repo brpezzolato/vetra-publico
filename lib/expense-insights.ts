@@ -24,16 +24,35 @@ export type RecurringExpense = {
   notes?: string | null;
   updated_at?: string;
   /** Nome como a cobrança vem do banco (lib/subscription-charges.ts). */
-  bank_label?: string | null;
 };
 export const merchantKey = (s: string) => s.trim().toLowerCase();
-export const saoDate = (d: string | Date) =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(d));
+// Um formatador só: criar um `Intl.DateTimeFormat` a cada chamada custava
+// ~0,1 ms, e `saoDate` roda milhares de vezes por tela (a compra a chegar
+// levava 1,2 s só nisso, 09/12/2026). Texto repetido sai da memória.
+const SAO_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const saoDayCache = new Map<string, string>();
+export const saoDate = (d: string | Date) => {
+  if (typeof d !== 'string') {
+    // Mesmo atalho de `isoDate` (lib/finance.ts): de 04h UTC em diante o dia
+    // em São Paulo é o do UTC.
+    if (d.getUTCHours() >= 4) {
+      const iso = d.toISOString();
+      if (iso.length === 24) return iso.slice(0, 10);
+    }
+    return SAO_DAY.format(d);
+  }
+  const known = saoDayCache.get(d);
+  if (known !== undefined) return known;
+  const day = SAO_DAY.format(new Date(d));
+  if (saoDayCache.size > 20_000) saoDayCache.clear();
+  saoDayCache.set(d, day);
+  return day;
+};
 const calendarDate = (y: number, m: number, day: number) => {
   const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   return new Date(Date.UTC(y, m, Math.min(day, last)))
@@ -96,6 +115,14 @@ export function duplicatePairs(entries: FinancialEntry[]) {
       const a = sorted[i],
         b = sorted[j];
       if (Date.parse(b.occurred_at) - Date.parse(a.occurred_at) > 300000) break;
+      // Parcelas diferentes da mesma compra nascem com a data da compra
+      // (o Mercado Pago faz assim): são a 1/3, 2/3 e 3/3, não cópias.
+      if (
+        a.installment_group_id &&
+        a.installment_group_id === b.installment_group_id &&
+        a.installment_number !== b.installment_number
+      )
+        continue;
       if (
         a.account === b.account &&
         merchantKey(a.description) === merchantKey(b.description) &&
@@ -111,7 +138,11 @@ export function recurringCandidates(entries: FinancialEntry[]) {
     (e) => e.entry_type === 'expense' && !e.installment_group_id,
   )) {
     const key = JSON.stringify([merchantKey(e.description), e.account]);
-    groups.set(key, [...(groups.get(key) ?? []), e]);
+    {
+      const list = groups.get(key);
+      if (list) list.push(e);
+      else groups.set(key, [e]);
+    }
   }
   return [...groups.values()].flatMap((group) => {
     group.sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));

@@ -1,3 +1,4 @@
+import { pageUser } from '@/lib/supabase/page-user';
 import { redirect } from 'next/navigation';
 import { MonthlyRecapView } from '@/components/monthly-recap-view';
 import { loadFinancialEntries } from '@/lib/financial-entries-query';
@@ -7,9 +8,7 @@ import { createClient } from '@/lib/supabase/server';
 
 export default async function RecapPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await pageUser(supabase);
   if (!user) redirect('/auth');
   const [entries, allowances] = await Promise.all([
     loadFinancialEntries(supabase),

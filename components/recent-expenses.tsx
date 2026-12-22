@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Decimal from 'decimal.js';
-import { ExpenseDayList } from '@/components/expense-line';
+import { dayLabel, ExpenseDayList } from '@/components/expense-line';
 import Link from '@/components/navigation-link';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
@@ -16,11 +16,9 @@ import type { FinancialEntry } from '@/lib/financial-tracker';
 import type { PaymentCard } from '@/lib/payment-cards';
 import { money } from '@/lib/money';
 
-/* "Últimos gastos" da home: agrupados por dia, com arte do cartão, nome,
-   categoria, hora e valor, paginados. */
-
-/** Gastos por página. */
-const PAGE = 5;
+/* "Últimos gastos" da home: uma página por dia.
+   A primeira é sempre hoje, mesmo vazia; depois cada dia que teve gasto, com
+   todos os gastos dele, por mais que sejam. A altura do cartão varia. */
 
 export function RecentExpenses({
   entries,
@@ -28,7 +26,6 @@ export function RecentExpenses({
   available,
   onOpen,
   framed = true,
-  pageSize = PAGE,
 }: {
   /** Já só os gastos, do mais novo para o mais antigo. */
   entries: FinancialEntry[];
@@ -37,17 +34,25 @@ export function RecentExpenses({
   onOpen: (entry: FinancialEntry) => void;
   /** Sem a moldura de cartão: dentro do cartão das abas da home. */
   framed?: boolean;
-  /** Gastos por página (a home mostra mais para encher o cartão das abas). */
-  pageSize?: number;
 }) {
   const [page, setPage] = useState(0);
   const today = saoDate(new Date());
-  const pages = Math.max(1, Math.ceil(entries.length / pageSize));
-  const current = Math.min(page, pages - 1);
-  const visible = entries.slice(
-    current * pageSize,
-    current * pageSize + pageSize,
+  // Hoje primeiro; depois os dias com gasto, do mais novo ao mais velho.
+  const days = useMemo(
+    () => [
+      today,
+      ...new Set(
+        entries
+          .map((entry) => saoDate(entry.occurred_at))
+          .filter((day) => day < today),
+      ),
+    ],
+    [entries, today],
   );
+  const pages = days.length;
+  const current = Math.min(page, pages - 1);
+  const day = days[current]!;
+  const visible = entries.filter((entry) => saoDate(entry.occurred_at) === day);
   const spentToday = entries
     .filter(
       (entry) =>
@@ -87,31 +92,40 @@ export function RecentExpenses({
         </Link>
       </div>
 
-      {available && visible.length ? (
+      {available && entries.length ? (
         <>
-          <div className="px-3 pt-1 pb-3 md:px-4">
-            <ExpenseDayList entries={visible} cards={cards} onOpen={onOpen} />
-          </div>
+          {visible.length ? (
+            <div className="px-3 pt-1 pb-3 md:px-4">
+              <ExpenseDayList entries={visible} cards={cards} onOpen={onOpen} />
+            </div>
+          ) : (
+            <p className="px-5 pt-4 pb-6 text-sm text-muted-foreground md:px-6">
+              Use a seta para ver os dias anteriores.
+            </p>
+          )}
           {pages > 1 && (
             <div className="flex items-center justify-between border-t px-5 py-3 md:px-6">
               <Button
                 type="button"
                 variant="glass-quiet"
                 size="icon"
-                aria-label="Página anterior dos gastos"
+                aria-label="Dia seguinte"
                 disabled={current === 0}
                 onClick={() => setPage(Math.max(0, current - 1))}
               >
                 <ChevronLeftSymbol />
               </Button>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {current + 1} de {pages}
+              <span
+                aria-live="polite"
+                className="text-xs tabular-nums text-muted-foreground first-letter:uppercase"
+              >
+                {dayLabel(day, today)}
               </span>
               <Button
                 type="button"
                 variant="glass-quiet"
                 size="icon"
-                aria-label="Próxima página dos gastos"
+                aria-label="Dia anterior"
                 disabled={current >= pages - 1}
                 onClick={() => setPage(Math.min(pages - 1, current + 1))}
               >
@@ -123,7 +137,7 @@ export function RecentExpenses({
       ) : (
         <p className="px-5 pt-4 pb-6 text-sm text-muted-foreground md:px-6">
           {available
-            ? 'Nenhum gasto ainda. Registre pelo app, pelos Atalhos ou conecte um banco.'
+            ? 'Nenhum gasto ainda. Toque em Adicionar para lançar o primeiro.'
             : 'Aguardando seus lançamentos…'}
         </p>
       )}

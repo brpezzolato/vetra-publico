@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import type { FinancialEntry } from './financial-tracker';
 
 /* Compra dividida: o valor cheio fica onde o banco cobra (fatura, saldo da
-   Flash); a parte do usuário é o que entra nas contas de gasto. */
+   conta); a parte do usuário é o que entra nas contas de gasto. */
 
 type Shareable = Pick<
   FinancialEntry,

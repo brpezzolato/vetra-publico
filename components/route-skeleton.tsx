@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { useEffect } from 'react';
 import { AppHeader } from '@/components/app-header';
 import { FinanceOverviewDataSkeleton } from '@/components/data-skeletons';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -312,15 +313,11 @@ function Body({ pathname }: { pathname: string }) {
       <>
         <Back />
         <div>
-          <Skeleton className="h-3 w-28" />
-          <Skeleton className="mt-3 h-11 w-52" />
-          <Skeleton className="mt-2 h-4 w-60 max-w-full" />
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="mt-3 h-10 w-52" />
+          <Skeleton className="mt-2 h-4 w-44" />
         </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Card />
-          <Card />
-          <Card />
-        </div>
+        <Rows count={5} />
       </>
     );
   if (is('/cofrinhos'))
@@ -349,8 +346,19 @@ function Body({ pathname }: { pathname: string }) {
 
 export function RouteSkeleton() {
   const pathname = usePathname();
+  // A janela guarda a rolagem da tela anterior: sem trava, o esqueleto
+  // aparecia pela metade, com a barra do topo no meio, e ainda deslizava
+  // (08/12/2026). Enquanto ele está na tela, a página não rola.
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = 'hidden';
+    return () => {
+      root.style.overflow = previous;
+    };
+  }, []);
   return (
-    <main className="min-h-dvh overflow-x-clip bg-background text-foreground">
+    <main className="fixed inset-0 z-20 touch-none overflow-hidden overscroll-none bg-background text-foreground">
       <AppHeader onRefresh={() => window.location.reload()} />
       {isActiveSection(pathname, '/financeiro') ? (
         <LedgerSkeleton />

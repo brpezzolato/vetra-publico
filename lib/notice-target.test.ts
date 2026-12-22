@@ -13,19 +13,19 @@ describe('para onde o toque no aviso leva', () => {
     ).toBe(`/financeiro?lancamento=${id}`);
   });
 
-  it('os outros vão à tela do aviso, inclusive Faturas', () => {
+  it('o lembrete vai à tela dele', () => {
     expect(
       noticeTarget({
-        href: '/conexoes',
-        event_key: 'pluggy-cron:2026-11-04:7',
+        href: '/faturas',
+        event_key: 'invoice:Nubank:2026-12-06',
       }),
-    ).toBe('/conexoes');
-    expect(
-      noticeTarget({ href: '/faturas', event_key: 'pluggy-new-card:abc' }),
     ).toBe('/faturas');
     expect(
-      noticeTarget({ href: '/', event_key: 'pluggy-cron:2026-11-04:14' }),
-    ).toBe('/');
+      noticeTarget({
+        href: '/assinaturas',
+        event_key: `subscription:${id}:2026-12-06`,
+      }),
+    ).toBe('/assinaturas');
   });
 
   it('destino fora da lista não abre nada', () => {

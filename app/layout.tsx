@@ -1,12 +1,12 @@
+import { BottomTabBar } from '@/components/bottom-tab-bar';
 import type { Metadata, Viewport } from 'next';
 import { connection } from 'next/server';
 import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
 import './globals.css';
+import { PwaRegister } from '@/components/pwa-register';
 import { LoadingActivity } from '@/components/loading-activity';
 import { AppLock } from '@/components/app-lock';
-import { BottomTabBar } from '@/components/bottom-tab-bar';
-import { FinancialChatSheet } from '@/components/financial-chat-sheet';
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -23,8 +23,9 @@ export const metadata: Metadata = {
   ),
   title: 'Vetra — Seu dinheiro, visto por inteiro',
   description:
-    'Unifique seus cofrinhos, entenda o rendimento líquido e veja os próximos dias com clareza.',
+    'Anote bancos, gastos, faturas, assinaturas e cofrinhos e veja quanto dá para gastar por dia.',
   applicationName: 'Vetra',
+  manifest: '/manifest.webmanifest',
   icons: {
     // O símbolo do Vetra (os prints da prévia escolhida, ver
     // components/vetra-mark.tsx): branco na aba escura, preto na clara.
@@ -44,11 +45,16 @@ export const metadata: Metadata = {
     shortcut: ['/logos/vetra-icon-180.png?v=4'],
     apple: [{ url: '/logos/vetra-icon-180.png?v=4', type: 'image/png' }],
   },
+  appleWebApp: {
+    capable: true,
+    title: 'Vetra',
+    statusBarStyle: 'black-translucent',
+  },
   formatDetection: { telephone: false },
   openGraph: {
     title: 'Vetra — Seu dinheiro, visto por inteiro',
     description:
-      'Seus cofrinhos, bancos e rendimentos em uma visão clara e precisa.',
+      'Bancos, gastos, faturas, assinaturas e cofrinhos em um lugar só.',
     type: 'website',
     images: [
       {
@@ -63,7 +69,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Vetra — Seu dinheiro, visto por inteiro',
     description:
-      'Seus cofrinhos, bancos e rendimentos em uma visão clara e precisa.',
+      'Bancos, gastos, faturas, assinaturas e cofrinhos em um lugar só.',
     images: ['/og.png?v=2'],
   },
 };
@@ -83,12 +89,11 @@ export default async function RootLayout({
       <body
         className={`${GeistSans.variable} ${GeistMono.variable} antialiased`}
       >
+        <PwaRegister />
         <LoadingActivity />
         <AppLock>
           {children}
           <BottomTabBar />
-          {/* Um porquinho só para o app todo (não um por barra do topo). */}
-          <FinancialChatSheet />
         </AppLock>
       </body>
     </html>

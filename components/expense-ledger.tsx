@@ -1,14 +1,20 @@
 'use client';
 
-import { useCallback, useDeferredValue, useMemo, useState } from 'react';
+import { dateFormat } from '@/lib/intl-cache';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import Decimal from 'decimal.js';
-import Image from 'next/image';
 import {
   ArrowDownRight,
   ArrowUpRight,
   Check,
-  Clock3,
   CreditCard,
+  Download,
   EyeOff,
   Layers,
   List,
@@ -17,28 +23,33 @@ import {
   Users,
   X,
   type LucideIcon,
+  ChevronDown,
 } from 'lucide-react';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { createClient } from '@/lib/supabase/client';
 import { loadFinancialEntries } from '@/lib/financial-entries-query';
-import { loadUnidentifiedSpend } from '@/lib/unidentified-spend-query';
 import {
-  pendingEntries,
-  type UnidentifiedSpend,
-} from '@/lib/unidentified-spend';
+  collapseRefundedInstallments,
+  refundedPurchases,
+} from '@/lib/refund-pairing';
 import {
   PAYMENT_METHOD_COLOUR,
   resolvePaymentMethod,
   sortPaymentCardsByUsage,
   type PaymentCard,
-  type PaymentMethodId,
 } from '@/lib/payment-cards';
-import { countedAmount, isSplit } from '@/lib/entry-share';
-import { isInstallment, type CardCycle } from '@/lib/expense-insights';
-import { invoiceSpendingMonth } from '@/lib/card-invoices';
+import { countedAmount, fullAmount, isSplit } from '@/lib/entry-share';
+import { isInstallment, saoDate, type CardCycle } from '@/lib/expense-insights';
+import {
+  invoiceSpendingMonth,
+  projectedInstallmentsFor,
+  projectedSourceId,
+} from '@/lib/card-invoices';
 import { useResumeRefresh } from '@/lib/use-resume-refresh';
+import { subscribeManualRefresh } from '@/lib/manual-refresh';
 import { cn } from '@/lib/utils';
 import { AppHeader } from '@/components/app-header';
+import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import { ExpenseEntryDialog } from '@/components/expense-entry-dialog';
 import { ExpenseDayList } from '@/components/expense-line';
@@ -49,15 +60,33 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PillSwitch } from '@/components/pill-switch';
 import { money } from '@/lib/money';
+import {
+  expensesCsv,
+  exportFileName,
+  inDayRange,
+  inMonthRange,
+  periodLabel,
+  periodRange,
+  PERIODS,
+  type Period,
+} from '@/lib/expense-export';
+import { DateInput } from '@/components/date-input';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useSettled } from '@/lib/screen-transition';
 
 /* Extrato (/financeiro): o mês em destaque, busca, filtros por situação
-   (pendentes, parcelas, divididas, fora das contas) e por cartão, e os
-   gastos por mês e dia. "Pendentes" são as compras a chegar
-   (lib/unidentified-spend.ts): só aparecem lá e não somam no extrato até
-   chegarem do banco. */
+   (parcelas, divididas, fora das contas) e por cartão, e os gastos por mês e
+   dia. */
 
 const monthKey = (value: Date | string = new Date()) =>
-  new Intl.DateTimeFormat('en-CA', {
+  dateFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
     year: 'numeric',
     month: '2-digit',
@@ -66,7 +95,7 @@ const monthKey = (value: Date | string = new Date()) =>
 /** Dia do mês em São Paulo. */
 const dayOfMonth = (value: Date | string) =>
   Number(
-    new Intl.DateTimeFormat('en-CA', {
+    dateFormat('en-CA', {
       timeZone: 'America/Sao_Paulo',
       day: '2-digit',
     }).format(new Date(value)),
@@ -74,7 +103,7 @@ const dayOfMonth = (value: Date | string) =>
 
 /** "outubro de 2026", de "2026-10". */
 const monthName = (month: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
+  dateFormat('pt-BR', {
     timeZone: 'UTC',
     month: 'long',
     year: 'numeric',
@@ -82,7 +111,7 @@ const monthName = (month: string) =>
 
 /** "set", de "2026-09". */
 const shortMonth = (month: string) =>
-  new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'short' })
+  dateFormat('pt-BR', { timeZone: 'UTC', month: 'short' })
     .format(new Date(`${month}-15T12:00:00Z`))
     .replace('.', '');
 
@@ -105,35 +134,19 @@ const sum = (entries: FinancialEntry[]) =>
     new Decimal(0),
   );
 
-type Status = 'all' | 'pending' | 'installments' | 'split' | 'excluded';
+type Status = 'all' | 'installments' | 'split' | 'excluded';
 
 const STATUSES: { value: Status; label: string; icon: LucideIcon }[] = [
   { value: 'all', label: 'Tudo', icon: List },
-  { value: 'pending', label: 'Pendentes', icon: Clock3 },
   { value: 'installments', label: 'Parcelas', icon: Layers },
   { value: 'split', label: 'Divididas', icon: Users },
   { value: 'excluded', label: 'Fora das contas', icon: EyeOff },
 ];
 
-/** Símbolos soltos (sem nome escrito) ficam um pouco maiores na bolinha. */
-const SYMBOL = new Set<PaymentMethodId>(['flash', 'pix']);
-
-/** O logo de cada banco no filtro por meio de pagamento. */
-const BANK_LOGO: Partial<Record<PaymentMethodId, string>> = {
-  flash: '/logos/flash-f-pink-ui.webp',
-  nubank: '/logos/nubank-ui.webp',
-  itau: '/logos/itau-app.webp',
-  picpay: '/logos/picpay-ui.webp',
-  'mercado-pago': '/logos/mercado-pago-ui.webp',
-  santander: '/logos/santander-ui.webp',
-  pix: '/logos/pix-symbol-ui.webp',
-};
-
 export function ExpenseLedger({
   userId,
   initialEntries,
   initialCards,
-  initialPending,
   initialError,
   cycles,
   openEntryId,
@@ -141,8 +154,6 @@ export function ExpenseLedger({
   userId: string;
   initialEntries: FinancialEntry[];
   initialCards: PaymentCard[];
-  /** Compras a chegar, já calculadas no servidor. */
-  initialPending: UnidentifiedSpend[];
   initialError: string;
   /** Os ciclos de crédito, para pôr cada parcela no mês de gasto da fatura. */
   cycles: CardCycle[];
@@ -152,7 +163,6 @@ export function ExpenseLedger({
   const supabase = useMemo(() => createClient(), []);
   const [entries, setEntries] = useState(initialEntries);
   const [cards, setCards] = useState(initialCards);
-  const [pending, setPending] = useState(initialPending);
   const [error, setError] = useState(initialError);
   const [entryOpen, setEntryOpen] = useState(false);
   const [selected, setSelected] = useState<FinancialEntry | null>(
@@ -164,14 +174,52 @@ export function ExpenseLedger({
   // `null` = todos os meios de pagamento.
   const [method, setMethod] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // Período e categoria: recortam a lista e, com ela, a exportação.
+  const [period, setPeriod] = useState<Period>('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  // `null` = todas as categorias.
+  const [category, setCategory] = useState<string | null>(null);
 
   const currentMonth = monthKey();
   const today = dayOfMonth(new Date());
   const now = new Date();
 
-  const expenses = useMemo(
-    () => entries.filter((entry) => entry.entry_type === 'expense'),
+  // Parcelada estornada vira uma linha só; compra estornada, "cancelada".
+  const shown = useMemo(
+    () => collapseRefundedInstallments(entries, 'total'),
     [entries],
+  );
+  // Pelas linhas cruas: a agrupada mantém o id da 1ª parcela.
+  const cancelled = useMemo(() => refundedPurchases(entries), [entries]);
+  // A linha agrupada abre a parcela de verdade: salvar não grava o total nela.
+  // A prevista abre a compra que a gerou.
+  const openEntry = useCallback(
+    (entry: FinancialEntry) =>
+      setSelected(
+        entries.find((row) => row.id === projectedSourceId(entry.id)) ?? entry,
+      ),
+    [entries],
+  );
+  const expenses = useMemo(
+    () => shown.filter((entry) => entry.entry_type === 'expense'),
+    [shown],
+  );
+  // Parcelas que faltam de uma compra lançada pela metade, como na fatura. Só na
+  // lista: os totais do topo seguem o que foi lançado.
+  const projected = useMemo(() => {
+    const cancelledGroups = new Set(
+      entries
+        .filter((entry) => cancelled.has(entry.id))
+        .map((entry) => entry.installment_group_id),
+    );
+    return projectedInstallmentsFor(entries, cycles).filter(
+      (entry) => !cancelledGroups.has(entry.installment_group_id),
+    );
+  }, [entries, cycles, cancelled]);
+  const listed = useMemo(
+    () => [...expenses, ...projected],
+    [expenses, projected],
   );
   const sortedCards = useMemo(
     () =>
@@ -181,10 +229,8 @@ export function ExpenseLedger({
       ),
     [cards, expenses],
   );
-  const arriving = useMemo(() => pendingEntries(pending), [pending]);
 
-  // Parcela fica no mês de gasto da fatura (a data carimbada pelo banco na
-  // parcela futura não diz nada).
+  // Parcela fica no mês de gasto da fatura da compra.
   const entryMonth = useCallback(
     (entry: FinancialEntry) =>
       isInstallment(entry) && entry.invoice_due_override
@@ -247,16 +293,38 @@ export function ExpenseLedger({
     method && byMethod.some(([account]) => account === method) ? method : null;
 
   const byStatus: Record<Status, FinancialEntry[]> = {
-    all: expenses,
-    pending: arriving,
-    installments: expenses.filter(isInstallment),
-    split: expenses.filter(isSplit),
-    excluded: expenses.filter((entry) => entry.excluded_from_totals),
+    // "Fora das contas" só aparece no filtro dela.
+    all: listed.filter((entry) => !entry.excluded_from_totals),
+    installments: listed.filter(
+      (entry) => isInstallment(entry) && !entry.excluded_from_totals,
+    ),
+    split: listed.filter(
+      (entry) => isSplit(entry) && !entry.excluded_from_totals,
+    ),
+    excluded: listed.filter((entry) => entry.excluded_from_totals),
   };
+
+  // Categorias de tudo o que pode aparecer na lista, em ordem alfabética.
+  const categories = [...new Set(listed.map((entry) => entry.category))].sort(
+    (a, b) => a.localeCompare(b, 'pt-BR'),
+  );
+  // A categoria pode sumir (a última compra dela mudou): cai para todas.
+  const activeCategory =
+    category && categories.includes(category) ? category : null;
+  const range = periodRange(period, saoDate(now), from, to);
+  const ranged = !!range.from || !!range.to;
+  // Parcela vale pelo mês da fatura, como na lista; o resto, pelo dia.
+  const inPeriod = (entry: FinancialEntry) =>
+    !ranged ||
+    (isInstallment(entry) && entry.invoice_due_override
+      ? inMonthRange(entryMonth(entry), range)
+      : inDayRange(saoDate(entry.occurred_at), range));
 
   const needle = fold(useDeferredValue(query).trim());
   const visible = byStatus[listStatus]
     .filter((entry) => !activeMethod || entry.account === activeMethod)
+    .filter((entry) => !activeCategory || entry.category === activeCategory)
+    .filter(inPeriod)
     .filter(
       (entry) =>
         !needle ||
@@ -269,21 +337,30 @@ export function ExpenseLedger({
   const months = new Map<string, FinancialEntry[]>();
   for (const entry of visible) {
     const month = entryMonth(entry);
-    months.set(month, [...(months.get(month) ?? []), entry]);
+    {
+      const list = months.get(month);
+      if (list) list.push(entry);
+      else months.set(month, [entry]);
+    }
   }
   const byMonth = [...months].sort((a, b) => b[0].localeCompare(a[0]));
+  // Depois do mês atual só há parcela prevista: vai para "Próximos meses",
+  // do mais perto ao mais longe.
+  const future = byMonth.filter(([month]) => month > currentMonth).reverse();
+  const present = byMonth.filter(([month]) => month <= currentMonth);
+  // Chegando pela barra de abas, só o mês de cima monta enquanto a tela
+  // entra; o resto vem logo depois, fora da animação.
+  const settled = useSettled();
 
   const reload = useCallback(async () => {
-    const [entryResult, cardResult, arrivingNow] = await Promise.all([
+    const [entryResult, cardResult] = await Promise.all([
       loadFinancialEntries(supabase, { includeExcluded: true }),
       supabase.from('payment_cards').select('*').order('account'),
-      loadUnidentifiedSpend(supabase).catch(() => null),
     ]);
     if (entryResult.error || cardResult.error)
       throw entryResult.error ?? cardResult.error;
     setEntries((entryResult.data ?? []) as FinancialEntry[]);
     setCards((cardResult.data ?? []) as PaymentCard[]);
-    if (arrivingNow) setPending(arrivingNow);
   }, [supabase]);
 
   const refresh = useCallback(
@@ -294,6 +371,8 @@ export function ExpenseLedger({
     [reload],
   );
   useResumeRefresh(refresh);
+  // O que muda em outro lugar chega aqui na hora (lib/manual-refresh.ts).
+  useEffect(() => subscribeManualRefresh(refresh), [refresh]);
 
   // Confirmação no EntryDetails; a falha sobe para o diálogo mostrar.
   async function deleteEntry(id: string) {
@@ -307,7 +386,128 @@ export function ExpenseLedger({
     setSelected(null);
   }
 
-  const filtered = status !== 'all' || !!activeMethod || !!needle;
+  const filtered =
+    status !== 'all' ||
+    !!activeMethod ||
+    !!needle ||
+    !!activeCategory ||
+    ranged;
+
+  function clearFilters() {
+    setStatus('all');
+    setMethod(null);
+    setQuery('');
+    setPeriod('all');
+    setFrom('');
+    setTo('');
+    setCategory(null);
+  }
+
+  // O arquivo leva só o que foi lançado: a prevista não é gasto ainda.
+  const exported = visible.filter((entry) => !entry.projected);
+
+  // Exporta a lista da tela (situação, meio, período, categoria e busca).
+  async function exportVisible() {
+    const name = exportFileName(saoDate(new Date()), [
+      listStatus === 'all'
+        ? ''
+        : (STATUSES.find((option) => option.value === listStatus)?.label ?? ''),
+      activeMethod ?? '',
+      activeCategory ?? '',
+      periodLabel(period, range),
+      needle,
+    ]);
+    const file = new File([expensesCsv(exported, cancelled)], name, {
+      type: 'text/csv;charset=utf-8',
+    });
+    // No celular, a folha de compartilhar (Salvar em Arquivos, AirDrop…);
+    // no computador, o download direto.
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    if (touch && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (error) {
+        if ((error as Error).name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Um mês da lista: total, quanto está fora das contas, dias e parcelas.
+  const monthSection = ([month, items]: [string, FinancialEntry[]]) => {
+    const counted = items.filter((entry) => !entry.excluded_from_totals);
+    const hidden = items.filter((entry) => entry.excluded_from_totals);
+    const daily = items.filter((entry) => !isInstallment(entry));
+    const installments = items.filter(isInstallment);
+    return (
+      <section key={month} aria-label={monthName(month)}>
+        <div className="flex items-baseline justify-between gap-3 px-1">
+          <h2 className="text-sm font-semibold first-letter:uppercase">
+            {monthName(month)}
+          </h2>
+          <p className="shrink-0 text-xs text-muted-foreground">
+            <Private>
+              <span className="font-semibold tabular-nums text-foreground">
+                {money(sum(counted))}
+              </span>
+            </Private>{' '}
+            {/* Quanto do mês está fora das contas (olhinho). */}
+            {hidden.length > 0 && (
+              <>
+                ·{' '}
+                <span className="inline-flex items-baseline gap-1">
+                  <EyeOff aria-hidden className="size-3 translate-y-0.5" />
+                  <span className="sr-only">Fora das contas:</span>
+                  <Private>
+                    <span className="tabular-nums">
+                      {money(
+                        hidden.reduce(
+                          (total, entry) => total.plus(fullAmount(entry)),
+                          new Decimal(0),
+                        ),
+                      )}
+                    </span>
+                  </Private>
+                </span>{' '}
+              </>
+            )}
+            · {items.length} {items.length === 1 ? 'gasto' : 'gastos'}
+          </p>
+        </div>
+        <div className="mt-2 rounded-3xl border bg-card px-3 pb-2 md:px-4">
+          {daily.length > 0 && (
+            <ExpenseDayList
+              entries={daily}
+              cards={sortedCards}
+              onOpen={openEntry}
+              cancelled={cancelled}
+            />
+          )}
+          {/* Parcelas no fim do mês. */}
+          {installments.length > 0 && (
+            <>
+              <p className="px-2 pt-3 pb-0.5 text-[11px] font-medium uppercase tracking-[.1em] text-muted-foreground">
+                Parcelas
+              </p>
+              <ExpenseDayList
+                entries={installments}
+                cards={sortedCards}
+                onOpen={openEntry}
+                days={false}
+                cancelled={cancelled}
+              />
+            </>
+          )}
+        </div>
+      </section>
+    );
+  };
 
   return (
     <main className="min-h-dvh bg-background pb-[max(2rem,env(safe-area-inset-bottom))]">
@@ -327,10 +527,25 @@ export function ExpenseLedger({
                 Seus gastos
               </h1>
             </div>
-            <Button variant="glass" onClick={() => setEntryOpen(true)}>
-              <Plus />
-              Novo
-            </Button>
+            <div className="flex shrink-0 gap-2">
+              <Button
+                variant="glass-quiet"
+                onClick={() => void exportVisible()}
+                disabled={!exported.length}
+                aria-label={
+                  filtered
+                    ? `Exportar ${exported.length} gastos filtrados`
+                    : `Exportar ${exported.length} gastos`
+                }
+              >
+                <Download />
+                Exportar
+              </Button>
+              <Button variant="glass" onClick={() => setEntryOpen(true)}>
+                <Plus />
+                Novo
+              </Button>
+            </div>
           </div>
 
           {error && (
@@ -485,9 +700,9 @@ export function ExpenseLedger({
                         setMethod(activeMethod === account ? null : account)
                       }
                       mark={
-                        <BankMark
+                        <PaymentCardIcon
                           bankId={resolvePaymentMethod(account, sortedCards)}
-                          name={account}
+                          size="sm"
                         />
                       }
                     >
@@ -495,6 +710,128 @@ export function ExpenseLedger({
                     </CardRow>
                   ))}
                 </fieldset>
+              )}
+
+              {/* Período em chips; "Escolher datas" abre o de/até. */}
+              <fieldset className="m-0 min-w-0">
+                <legend className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+                  Período
+                </legend>
+                <ScrollArea
+                  orientation="horizontal"
+                  className="scroll-bleed lg:mx-0"
+                >
+                  <div className="flex w-max gap-2 pb-1">
+                    {PERIODS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={period === option.value}
+                        onClick={() => setPeriod(option.value)}
+                        className={cn(
+                          'vetra-glass flex min-h-10 shrink-0 items-center rounded-full px-4 text-sm font-medium focus-visible:outline-2 focus-visible:-outline-offset-2',
+                          period === option.value && 'vetra-glass-primary',
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </ScrollArea>
+                {period === 'custom' && (
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <label
+                      htmlFor="ledger-from"
+                      className="grid min-w-0 gap-1.5 text-xs text-muted-foreground"
+                    >
+                      De
+                      <DateInput
+                        id="ledger-from"
+                        value={from}
+                        onValueChange={setFrom}
+                        required={false}
+                      />
+                    </label>
+                    <label
+                      htmlFor="ledger-to"
+                      className="grid min-w-0 gap-1.5 text-xs text-muted-foreground"
+                    >
+                      Até
+                      <DateInput
+                        id="ledger-to"
+                        value={to}
+                        onValueChange={setTo}
+                        required={false}
+                      />
+                    </label>
+                  </div>
+                )}
+              </fieldset>
+
+              {categories.length > 1 && (
+                <label
+                  htmlFor="ledger-category"
+                  className="grid min-w-0 gap-2 px-1 text-xs font-medium text-muted-foreground"
+                >
+                  Categoria
+                  <Select
+                    value={activeCategory ?? 'all'}
+                    onValueChange={(value) =>
+                      setCategory(!value || value === 'all' ? null : value)
+                    }
+                  >
+                    <SelectTrigger
+                      id="ledger-category"
+                      className="h-11 w-full min-w-0 text-sm text-foreground"
+                    >
+                      <SelectValue>
+                        {(value: string) =>
+                          value === 'all' ? 'Todas as categorias' : value
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent
+                      side="bottom"
+                      alignItemWithTrigger={false}
+                      collisionAvoidance={{ side: 'none', align: 'shift' }}
+                      className="max-h-[min(16rem,var(--available-height))] overflow-y-auto overscroll-contain"
+                    >
+                      <SelectItem value="all">Todas as categorias</SelectItem>
+                      {categories.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {value}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+              )}
+
+              {/* Quantas vão no arquivo, com o filtro aplicado. */}
+              {filtered && (
+                <div className="flex items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
+                  <span>
+                    {exported.length}{' '}
+                    {exported.length === 1 ? 'gasto' : 'gastos'} no filtro ·{' '}
+                    <Private>
+                      <span className="font-medium tabular-nums text-foreground">
+                        {money(
+                          exported.reduce(
+                            (total, entry) => total.plus(fullAmount(entry)),
+                            new Decimal(0),
+                          ),
+                        )}
+                      </span>
+                    </Private>
+                  </span>
+                  <Button
+                    variant="glass-quiet"
+                    size="sm"
+                    onClick={clearFilters}
+                  >
+                    Limpar filtros
+                  </Button>
+                </div>
               )}
             </div>
 
@@ -525,88 +862,44 @@ export function ExpenseLedger({
                   </Button>
                 </div>
               )}
-              {listStatus === 'pending' && (
-                <p className="rounded-2xl bg-muted/50 p-4 text-xs lg:mb-6 leading-relaxed text-muted-foreground">
-                  O limite do cartão já caiu e a compra ainda não chegou do
-                  banco. Toque numa delas para dividir ou corrigir a data. Elas
-                  entram no extrato quando chegam.
-                </p>
-              )}
-
               {/* Os gastos, por mês e dia. */}
               <div className="mt-6 space-y-6 lg:mt-0">
-                {byMonth.map(([month, items]) => {
-                  const counted = items.filter(
-                    (entry) => !entry.excluded_from_totals,
-                  );
-                  const daily = items.filter((entry) => !isInstallment(entry));
-                  const installments = items.filter(isInstallment);
-                  return (
-                    <section key={month} aria-label={monthName(month)}>
-                      <div className="flex items-baseline justify-between gap-3 px-1">
-                        <h2 className="text-sm font-semibold first-letter:uppercase">
-                          {monthName(month)}
-                        </h2>
-                        <p className="shrink-0 text-xs text-muted-foreground">
-                          <Private>
-                            <span className="font-semibold tabular-nums text-foreground">
-                              {money(sum(counted))}
-                            </span>
-                          </Private>{' '}
-                          · {items.length}{' '}
-                          {items.length === 1 ? 'gasto' : 'gastos'}
-                        </p>
-                      </div>
-                      <div className="mt-2 rounded-3xl border bg-card px-3 pb-2 md:px-4">
-                        {daily.length > 0 && (
-                          <ExpenseDayList
-                            entries={daily}
-                            cards={sortedCards}
-                            onOpen={setSelected}
-                          />
-                        )}
-                        {/* Parcelas no fim do mês. */}
-                        {installments.length > 0 && (
-                          <>
-                            <p className="px-2 pt-3 pb-0.5 text-[11px] font-medium uppercase tracking-[.1em] text-muted-foreground">
-                              Parcelas
-                            </p>
-                            <ExpenseDayList
-                              entries={installments}
-                              cards={sortedCards}
-                              onOpen={setSelected}
-                              days={false}
-                            />
-                          </>
-                        )}
-                      </div>
-                    </section>
-                  );
-                })}
+                {/* Meses que ainda vão vir (parcelas previstas), recolhidos
+                    para não empurrar o mês atual para baixo. */}
+                {settled && future.length > 0 && (
+                  <details className="group">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
+                      <span className="font-semibold">Próximos meses</span>
+                      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                        {future.length} {future.length === 1 ? 'mês' : 'meses'}
+                        <ChevronDown
+                          aria-hidden
+                          className="size-4 transition-transform group-open:rotate-180"
+                        />
+                      </span>
+                    </summary>
+                    <div className="mt-4 space-y-6">
+                      {future.map(monthSection)}
+                    </div>
+                  </details>
+                )}
+                {(settled ? present : present.slice(0, 1)).map(monthSection)}
                 {!byMonth.length && (
                   <div className="rounded-3xl border border-dashed p-8 text-center">
                     <p className="text-sm font-medium">
-                      {needle
-                        ? 'Nada encontrado'
-                        : listStatus === 'pending'
-                          ? 'Nenhuma compra pendente'
-                          : 'Nenhum gasto aqui'}
+                      {needle ? 'Nada encontrado' : 'Nenhum gasto aqui'}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {listStatus === 'pending' && !needle
-                        ? 'Tudo o que você gastou já chegou do banco.'
-                        : 'Tente outro filtro ou outra busca.'}
+                      {filtered
+                        ? 'Tente outro filtro ou outra busca.'
+                        : 'Toque em + para lançar a primeira compra.'}
                     </p>
                     {filtered && (
                       <Button
                         variant="glass-quiet"
                         size="sm"
                         className="mt-4"
-                        onClick={() => {
-                          setStatus('all');
-                          setMethod(null);
-                          setQuery('');
-                        }}
+                        onClick={clearFilters}
                       >
                         Limpar filtros
                       </Button>
@@ -616,12 +909,10 @@ export function ExpenseLedger({
               </div>
             </div>
 
-            {/* Duplicatas e recorrências, para revisar. */}
-            <div className="mt-10 space-y-4 lg:col-start-1 lg:row-start-3 lg:mt-0">
-              <h2 className="px-1 text-[11px] font-medium uppercase tracking-[.16em] text-muted-foreground">
-                Revisar
-              </h2>
+            {/* Possíveis duplicatas, só quando houver alguma. */}
+            <div className="lg:col-start-1 lg:row-start-3">
               <ExpenseAssistant
+                heading="Revisar"
                 weekly={false}
                 userId={userId}
                 entries={expenses}
@@ -659,7 +950,7 @@ export function ExpenseLedger({
         <ExpenseEntryDialog
           cards={sortedCards}
           onClose={() => setEntryOpen(false)}
-          onSaved={(entry) => setEntries((previous) => [entry, ...previous])}
+          onSaved={() => void refresh()}
         />
       )}
     </main>
@@ -694,36 +985,6 @@ function CardRow({
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {active && <Check aria-hidden="true" className="size-4 shrink-0" />}
     </button>
-  );
-}
-
-/** Logo do banco num círculo; sem logo, a inicial na cor da marca. */
-function BankMark({ bankId, name }: { bankId: PaymentMethodId; name: string }) {
-  const logo = BANK_LOGO[bankId];
-  return logo ? (
-    <span
-      aria-hidden="true"
-      className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-full bg-background"
-    >
-      <Image
-        src={logo}
-        alt=""
-        width={16}
-        height={16}
-        className={cn(
-          'object-contain',
-          SYMBOL.has(bankId) ? 'size-4' : 'size-3.5',
-        )}
-      />
-    </span>
-  ) : (
-    <span
-      aria-hidden="true"
-      className="grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
-      style={{ backgroundColor: PAYMENT_METHOD_COLOUR[bankId] }}
-    >
-      {name.charAt(0).toUpperCase()}
-    </span>
   );
 }
 

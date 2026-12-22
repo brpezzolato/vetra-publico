@@ -4,22 +4,13 @@
     {
       "name": "vetra-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "dev"
-      ],
+      "runtimeArgs": ["run", "dev"],
       "port": 3000
     },
     {
       "name": "vetra-demo",
       "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "dev",
-        "--",
-        "-p",
-        "3100"
-      ],
+      "runtimeArgs": ["run", "dev", "--", "-p", "3100"],
       "env": {
         "NEXT_PUBLIC_VETRA_DEMO": "1"
       },

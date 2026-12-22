@@ -11,7 +11,7 @@ import { safeToSpend } from './safe-to-spend';
    - A sobra fica no saldo e entra no valor de amanhã.
    - Termômetro: gasto do dia vs. valor do dia.
    - Sequência no azul: dias sem valor guardado não contam nem quebram.
-   Janela de 3 dias úteis (atraso da Pluggy): o gasto se corrige sozinho, o
+   Janela de 3 dias úteis (compra lançada depois): o gasto se corrige sozinho, o
    valor só pode DIMINUIR (`adjustAllowances`) e os dias são provisórios. */
 
 export type AllowanceDay = { day: string; allowance: number | string };
@@ -92,12 +92,15 @@ export function adjustAllowances({
   allowances,
   spentByDay,
   subscriptions,
+  extraPerDay = 0,
 }: {
   today: string;
   room: Decimal.Value;
   allowances: AllowanceDay[];
   spentByDay: Record<string, Decimal.Value>;
   subscriptions: RecurringExpense[];
+  /** Valor do dia que vem de fora de `room` (os benefícios), somado a cada dia. */
+  extraPerDay?: Decimal.Value;
 }) {
   const since = provisionalSince(today);
   const changed: AllowanceDay[] = [];
@@ -112,7 +115,7 @@ export function adjustAllowances({
         room: new Decimal(room).plus(spentSince),
         subscriptions,
       }).perDay,
-    );
+    ).plus(extraPerDay);
     if (!recomputed.lt(item.allowance)) return item;
     const next = { day: item.day, allowance: recomputed.toFixed(2) };
     changed.push(next);

@@ -5,10 +5,10 @@ import { useEffect, useRef } from 'react';
 import Link from '@/components/navigation-link';
 import Image from 'next/image';
 import Decimal from 'decimal.js';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, PiggyBank as PiggyIcon } from 'lucide-react';
 import type { PiggyBank, DailyRate } from '@/lib/domain';
-import { bankPolicy } from '@/lib/domain';
-import { calculatePortfolio, staleBankDate, yieldOnly } from '@/lib/portfolio';
+import { bankColor, bankLogo } from '@/lib/domain';
+import { calculatePortfolio, yieldOnly } from '@/lib/portfolio';
 import { cn } from '@/lib/utils';
 
 export function VaultCards({
@@ -74,7 +74,6 @@ export function VaultCards({
       bank: 'CARTEIRA',
       image: '/logos/vetra-pig-ui.webp',
       value: portfolio.netBalance,
-      stale: staleBankDate(banks),
       ...signedGain(generalNetGain),
       color: 'var(--foreground)',
     },
@@ -83,16 +82,14 @@ export function VaultCards({
       id: bank.id,
       name: bank.name,
       bank: bank.bank,
-      image: bankPolicy(bank.bank).logo,
+      image: bankLogo(bank.bank),
       value: result.netBalance,
-      stale: staleBankDate([bank]),
       ...signedGain(yieldOnly(result.earnings)),
-      color: bankPolicy(bank.bank).color,
+      color: bankColor(bank.bank),
     })),
   ];
   if (list) {
     const [total, ...vaults] = cards;
-    const stale = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
     return (
       <div className="min-w-0">
         <Link
@@ -129,14 +126,18 @@ export function VaultCards({
                   className="flex items-center gap-3 py-3.5 transition-opacity active:opacity-70"
                 >
                   <span className="grid size-10 shrink-0 place-items-center rounded-full border bg-background">
-                    <Image
-                      src={vault.image}
-                      alt=""
-                      width={22}
-                      height={22}
-                      unoptimized
-                      className="size-5.5 object-contain"
-                    />
+                    {vault.image ? (
+                      <Image
+                        src={vault.image}
+                        alt=""
+                        width={22}
+                        height={22}
+                        unoptimized
+                        className="size-5.5 rounded-full object-contain"
+                      />
+                    ) : (
+                      <PiggyIcon className="size-4 text-muted-foreground" />
+                    )}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-medium">
@@ -147,12 +148,6 @@ export function VaultCards({
                         ? `${bank.bank} · ${bank.cdi_percentage}% do CDI`
                         : vault.bank}
                     </span>
-                    {/* Saldo só do banco: sem atualização hoje, mostra o último dia informado. */}
-                    {vault.stale && (
-                      <span className="block truncate text-[11px] text-amber-600 dark:text-amber-400">
-                        Saldo de {stale(vault.stale)}
-                      </span>
-                    )}
                   </span>
                   <span className="shrink-0 text-right">
                     <span className="block text-[15px] font-semibold tabular-nums">
@@ -221,15 +216,19 @@ export function VaultCards({
           )}
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted">
-            <Image
-              src={card.image}
-              alt=""
-              width={28}
-              height={28}
-              unoptimized
-              loading="eager"
-              className={`size-7 object-contain ${card.id === 'all' ? 'invert dark:invert-0' : ''}`}
-            />
+            {card.image ? (
+              <Image
+                src={card.image}
+                alt=""
+                width={28}
+                height={28}
+                unoptimized
+                loading="eager"
+                className={`size-7 rounded-full object-contain ${card.id === 'all' ? 'invert dark:invert-0' : ''}`}
+              />
+            ) : (
+              <PiggyIcon className="size-5 text-muted-foreground" />
+            )}
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[10px] uppercase text-muted-foreground">
@@ -241,13 +240,6 @@ export function VaultCards({
             <span className="block truncate text-xs tabular-nums text-muted-foreground">
               {money(card.value)}
             </span>
-            {/* Saldo só do banco: sem atualização hoje, mostra o último dia informado. */}
-            {card.stale && (
-              <span className="block truncate text-[11px] text-amber-600 dark:text-amber-400">
-                Desatualizado · saldo de {card.stale.slice(8)}/
-                {card.stale.slice(5, 7)}
-              </span>
-            )}
             {card.detail && (
               <span
                 className={`mt-0.5 block truncate text-[11px] font-medium tabular-nums ${card.gainIsNegative ? 'text-destructive' : 'text-emerald-500'}`}

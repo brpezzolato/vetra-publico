@@ -3,14 +3,14 @@ import { firstName } from './first-name';
 
 describe('firstName', () => {
   it('usa o primeiro nome do perfil', () => {
-    expect(firstName({ user_metadata: { full_name: 'bruno pezzolato' } })).toBe(
-      'Bruno',
+    expect(firstName({ user_metadata: { full_name: 'ana souza' } })).toBe(
+      'Ana',
     );
   });
   it('sem perfil, tira do e-mail', () => {
-    expect(firstName({ email: 'bruno.pezzolato@icloud.com' })).toBe('Bruno');
+    expect(firstName({ email: 'ana.souza@example.com' })).toBe('Ana');
   });
   it('não inventa nome de e-mail com números', () => {
-    expect(firstName({ email: 'x123@icloud.com' })).toBe('');
+    expect(firstName({ email: 'x123@example.com' })).toBe('');
   });
 });

@@ -1,8 +1,9 @@
 'use client';
 
+import { dateFormat } from '@/lib/intl-cache';
 import { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
-import type { DailyRate, PiggyBank } from '@/lib/domain';
+import { productRules, type DailyRate, type PiggyBank } from '@/lib/domain';
 import { calculateRealized } from '@/lib/portfolio';
 import { makeCalendar, parseDate, iofExemptionAt } from '@/lib/finance';
 import {
@@ -16,7 +17,7 @@ import { Private } from '@/components/private-value';
 import { money } from '@/lib/money';
 
 const dateBR = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(
+  dateFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(
     new Date(`${value.slice(0, 10)}T12:00:00-03:00`),
   );
 
@@ -41,7 +42,7 @@ export function VaultDetailsDialog({
       window.clearInterval(timer);
     };
   }, [open]);
-  // O valor de agora é o do último saldo do banco (lib/portfolio.ts).
+  // O valor de agora (lib/portfolio.ts).
   const result = calculateRealized(bank, rates);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -88,14 +89,11 @@ export function VaultDetailsDialog({
             <p>Excedente: {bank.excess_rate}% do CDI</p>
             <p>IR: {bank.tax_rule}</p>
             <p>IOF: {bank.iof_rule}</p>
-            <p className="sm:col-span-2">Regra {bank.policy_version}</p>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            {bank.bank === 'Mercado Pago'
-              ? 'Créditos líquidos confirmados entram no saldo uma única vez, sem novo desconto de IR. Dias sem extrato continuam estimados pelo CDI. O prazo público de primeiro crédito (até 2 dias úteis) não substitui o horário efetivo do seu extrato.'
-              : 'A taxa, o limite de aportes e a validade da Turbo dependem da oferta aceita no aplicativo. Resgate automático ou renovação precisa ser registrado para reiniciar corretamente os prazos tributários.'}
+            {productRules(bank.bank).note}
           </p>
-          {bank.bank === 'Mercado Pago' &&
+          {productRules(bank.bank).firstCreditBusinessDays !== null &&
             !result.confirmedCreditCount &&
             bank.transactions.some((item) => item.kind === 'deposit') && (
               <p className="mt-2 text-xs text-muted-foreground">
@@ -109,25 +107,23 @@ export function VaultDetailsDialog({
                           .map((item) => item.occurred_at)
                           .sort()[0],
                       ),
-                      2,
+                      productRules(bank.bank).firstCreditBusinessDays!,
                     )
                     .toISOString(),
                 )}
                 .
               </p>
             )}
-          <a
-            href={
-              bank.bank === 'Mercado Pago'
-                ? 'https://www.mercadopago.com.br/cofrinhos'
-                : 'https://nubank.com.br/nu/caixinhas'
-            }
-            target="_blank"
-            rel="noreferrer"
-            className="mt-2 inline-block text-xs underline underline-offset-4"
-          >
-            Consultar regras oficiais do produto
-          </a>
+          {productRules(bank.bank).rulesUrl && (
+            <a
+              href={productRules(bank.bank).rulesUrl!}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-block text-xs underline underline-offset-4"
+            >
+              Consultar regras oficiais do produto
+            </a>
+          )}
         </div>
         <div>
           <p className="mb-3 text-sm font-medium">Aportes ativos</p>
@@ -144,7 +140,7 @@ export function VaultDetailsDialog({
                 const remaining = Math.max(0, deadline - now);
                 const days = Math.floor(remaining / 86400000);
                 const hours = Math.floor((remaining % 86400000) / 3600000);
-                const exempt = bank.iof_rule.toLowerCase().includes('isento');
+                const exempt = bank.iof_exempt;
                 const finished = exempt || (now > 0 && remaining === 0);
                 return (
                   <div
@@ -163,7 +159,7 @@ export function VaultDetailsDialog({
                         Líquido{' '}
                         <Private>{money(lot.settled.netBalance)}</Private> ·{' '}
                         {lot.taxDetailsIncomplete
-                          ? 'bruto e IR não informados pelo banco'
+                          ? 'bruto e IR não informados'
                           : `bruto ${money(lot.settled.grossBalance)} · rendimento ${money(lot.settled.grossProfit)}`}
                       </p>
                     </div>
