@@ -497,8 +497,8 @@ export function FinanceOverview({
     <div className="space-y-7 md:space-y-9">
       {dialogs}
       {/* Saudação acima do cartão do mês. Registrar gasto é o "+" da barra do
-          topo. */}
-      <div>
+          topo. Mais perto do cartão do que o resto da página. */}
+      <div className="mb-4 md:mb-6">
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
           {name ? `Bem-vindo, ${name}` : 'Bem-vindo'}
         </h1>
