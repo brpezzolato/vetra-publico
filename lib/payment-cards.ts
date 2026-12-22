@@ -1,4 +1,11 @@
-import { BANKS, isBankId, suggestedBank, type BankId } from './banks';
+import {
+  BANKS,
+  BENEFIT_BRANDS,
+  isBankId,
+  suggestedBank,
+  type BankId,
+} from './banks';
+import type { BenefitType } from './benefits';
 
 export type CardBankId = BankId;
 export type PaymentMethodId = CardBankId | 'pix';
@@ -14,6 +21,8 @@ export type PaymentCard = {
   account: string;
   bank_id: CardBankId;
   kind: 'credit' | 'account';
+  /** Vale-refeição e afins (lib/benefits.ts); vazio na conta comum. */
+  benefit?: BenefitType | null;
   /** Aparece nas faturas (Faturas, calendário, página do banco). */
   show_in_invoices?: boolean;
   /** Limite informado pela pessoa (só cartão). */
@@ -100,7 +109,9 @@ export function sortPaymentCardsByUsage(
  * the same way. Includes `other` and Pix.
  */
 export const PAYMENT_METHOD_COLOUR = {
-  ...Object.fromEntries(BANKS.map((bank) => [bank.id, bank.color])),
+  ...Object.fromEntries(
+    [...BANKS, ...BENEFIT_BRANDS].map((brand) => [brand.id, brand.color]),
+  ),
   pix: '#32bcad',
   other: 'var(--muted-foreground)',
 } as Record<PaymentMethodId, string>;

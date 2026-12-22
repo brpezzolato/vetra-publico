@@ -1,6 +1,7 @@
 import { pageUser } from '@/lib/supabase/page-user';
 import { redirect } from 'next/navigation';
 import { InvoiceCenter } from '@/components/invoice-center';
+import { isMoneyAccount } from '@/lib/benefits';
 import { loadCardInvoiceInputs } from '@/lib/card-invoices-query';
 import type { PaymentCard } from '@/lib/payment-cards';
 import { createClient } from '@/lib/supabase/server';
@@ -24,7 +25,7 @@ export default async function InvoicesPage() {
       cards={data?.cards ?? []}
       cycles={data?.cycles ?? []}
       payments={data?.payments ?? []}
-      accounts={(accounts.data ?? []) as PaymentCard[]}
+      accounts={((accounts.data ?? []) as PaymentCard[]).filter(isMoneyAccount)}
       bills={data?.bills ?? []}
       limits={data?.limits ?? []}
       initialError={error ?? ''}

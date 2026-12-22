@@ -61,6 +61,17 @@ const ACCOUNTS = [
   { account: 'Itaú', bank: 'itau', balance: 812.4 },
 ] as const;
 
+/** Os vales, com o saldo informado na mesma hora. */
+const BENEFITS = [
+  { type: 'refeicao', account: 'Caju Refeição', bank: 'caju', balance: 412.3 },
+  {
+    type: 'transporte',
+    account: 'TOP Transporte',
+    bank: 'top',
+    balance: 86.4,
+  },
+] as const;
+
 /** As compras do dia a dia: loja, categoria, faixa de valor, cartão. */
 const MERCHANTS: [string, string, number, number, string][] = [
   ['iFood', 'Alimentação', 28, 62, 'Cartão Nubank'],
@@ -302,8 +313,9 @@ export function demoTables(): Record<string, Row[]> {
   ];
 
   const payment_cards: Row[] = [
-    ...ACCOUNTS.map((item) => ({
+    ...[...ACCOUNTS, ...BENEFITS].map((item) => ({
       ...base,
+      benefit: 'type' in item ? item.type : null,
       account: item.account,
       bank_id: item.bank,
       kind: 'account',

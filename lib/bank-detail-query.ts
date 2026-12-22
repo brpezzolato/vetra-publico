@@ -135,6 +135,7 @@ export async function loadBankDetail(
   return {
     bank,
     account: account.account,
+    benefit: account.benefit ?? null,
     balance: accountBalance(account, inputs, now).toNumber(),
     openingAt: opening,
     days,

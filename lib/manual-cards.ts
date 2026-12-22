@@ -52,3 +52,12 @@ export function manualCardLimits(
       };
     });
 }
+
+/** Um nome livre: "Nubank", "Nubank 2"… (o nome é único entre contas e cartões). */
+export function freeName(base: string, cards: { account: string }[]) {
+  const taken = new Set(cards.map((card) => card.account));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}

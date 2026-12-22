@@ -7,9 +7,11 @@ import { cn } from '@/lib/utils';
 const SIZES = {
   xs: { box: 'size-4 rounded-[5px]', px: 16 },
   sm: { box: 'size-6 rounded-md', px: 24 },
+  /** Listas compactas: escolher banco, benefícios. */
+  row: { box: 'size-7 rounded-lg', px: 28 },
   /** Redondo, para a pílula de saldo da home. */
   pill: { box: 'size-9 rounded-full', px: 36 },
-  md: { box: 'size-10 rounded-[11px]', px: 40 },
+  md: { box: 'size-9 rounded-[10px]', px: 32 },
   lg: { box: 'size-16 rounded-2xl', px: 64 },
 } as const;
 
@@ -44,7 +46,9 @@ export function PaymentCardIcon({
         <BankLogo
           src={logo}
           size={px}
-          className={size === 'pill' ? 'size-7' : 'size-full'}
+          className={
+            size === 'pill' ? 'size-7' : size === 'md' ? 'size-8' : 'size-full'
+          }
         />
       ) : (
         <Wallet className="size-1/2" />

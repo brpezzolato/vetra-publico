@@ -5,6 +5,7 @@ import { bankColour } from '@/lib/bank-colors';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PiggyBank } from 'lucide-react';
 import { AdjustBalanceDialog } from '@/components/bank-dialogs';
+import { RechargeDialog } from '@/components/benefit-dialogs';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { AppHeader } from '@/components/app-header';
 import Link from '@/components/navigation-link';
@@ -116,6 +117,7 @@ export function BankDetailScreen({
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const key = `${bank}:${account ?? ''}:${days}`;
   const [adjusting, setAdjusting] = useState(false);
+  const [recharging, setRecharging] = useState(false);
   const [detail, setDetail] = useState<BankDetail | null>(
     () => memory.get(key)?.detail ?? null,
   );
@@ -230,7 +232,9 @@ export function BankDetailScreen({
         continue;
       }
       if (transaction.amount >= 0) {
-        if (!transaction.excluded) income += transaction.amount;
+        // A recarga não é renda, mas aqui é o que entrou no benefício.
+        if (!transaction.excluded || detail.benefit)
+          income += transaction.amount;
       } else if (!transaction.excluded) {
         spent += -transaction.amount;
         const name = transaction.category ?? 'Outros';
@@ -314,14 +318,25 @@ export function BankDetailScreen({
           </div>
           <div className="relative mt-6 flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">Saldo disponível</p>
-            <Button
-              size="sm"
-              variant="glass-quiet"
-              disabled={!detail}
-              onClick={() => setAdjusting(true)}
-            >
-              Ajustar saldo
-            </Button>
+            <div className="flex gap-2">
+              {detail?.benefit && (
+                <Button
+                  size="sm"
+                  variant="glass-quiet"
+                  onClick={() => setRecharging(true)}
+                >
+                  Recarga
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="glass-quiet"
+                disabled={!detail}
+                onClick={() => setAdjusting(true)}
+              >
+                Ajustar saldo
+              </Button>
+            </div>
           </div>
           {detail ? (
             <p className="relative mt-1 text-4xl font-semibold tracking-tight tabular-nums">
@@ -502,13 +517,22 @@ export function BankDetailScreen({
           transaction={selected}
           accountName={detail?.account ?? bankName(bank)}
           counted={
-            selected.source === 'entry' && selected.amount > 0
+            selected.source === 'entry' &&
+            selected.amount > 0 &&
+            !detail?.benefit
               ? !selected.excluded
               : undefined
           }
           onDelete={() => remove(selected)}
           onCount={(value) => void toggleIncome(selected.id, value)}
           onClose={() => setSelected(null)}
+        />
+      )}
+      {recharging && detail && (
+        <RechargeDialog
+          account={detail.account}
+          onClose={() => setRecharging(false)}
+          onSaved={load}
         />
       )}
       {adjusting && detail && (

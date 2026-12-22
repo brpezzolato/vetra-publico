@@ -4,7 +4,7 @@ import Decimal from 'decimal.js';
 import { ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
 import { AccountSelect } from '@/components/account-select';
-import { BankPicker } from '@/components/bank-picker';
+import { BrandPicker } from '@/components/brand-picker';
 import { DateInput } from '@/components/date-input';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import {
@@ -210,7 +210,7 @@ export function VaultFormDialog({
             </DialogDescription>
           </DialogHeader>
           {!bank ? (
-            <BankPicker
+            <BrandPicker
               onPick={(next) => {
                 setBank(next);
                 if (!name && next !== 'other')

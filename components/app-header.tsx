@@ -211,6 +211,7 @@ export function AppHeader({
       label: 'Faturas',
       icon: CreditCard,
       children: [
+        { href: '/beneficios', label: 'Benefícios', icon: WalletCards },
         { href: '/assinaturas', label: 'Assinaturas', icon: Repeat2 },
         { href: '/simulador', label: 'Simulador de compra', icon: Calculator },
         { href: '/cobertura', label: 'Cofrinho × faturas', icon: PiggyBank },

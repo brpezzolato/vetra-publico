@@ -1,5 +1,6 @@
 'use client';
 
+import { isMoneyAccount } from '@/lib/benefits';
 import Decimal from 'decimal.js';
 import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -33,7 +34,7 @@ import { refreshWidgetsOnce } from '@/lib/manual-refresh';
 import { normalizeMerchant } from '@/lib/merchant-names';
 import { money } from '@/lib/money';
 import { maskMoney, moneyOf } from '@/lib/money-input';
-import { isAccount, isCreditCard, type PaymentCard } from '@/lib/payment-cards';
+import { isCreditCard, type PaymentCard } from '@/lib/payment-cards';
 import { createClient } from '@/lib/supabase/client';
 import { sessionUser } from '@/lib/supabase/session-user';
 
@@ -127,7 +128,7 @@ export function ExpenseEntryDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const accounts = known.filter(isAccount);
+  const accounts = known.filter(isMoneyAccount);
   const usable =
     mode === 'expense' || (mode === 'income' && incomeCategory === REFUND)
       ? known

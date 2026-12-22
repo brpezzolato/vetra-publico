@@ -32,6 +32,13 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
     insert into auth.users values ('${ANA}', 'ana@teste'), ('${BIA}', 'bia@teste');`);
   await db.exec(readFileSync('supabase/migrations/0001_vetra.sql', 'utf8'));
+  // Duas vezes: a segunda migração pode ser repetida sem erro.
+  const benefits = readFileSync(
+    'supabase/migrations/0002_beneficios.sql',
+    'utf8',
+  );
+  await db.exec(benefits);
+  await db.exec(benefits);
   await as(ANA);
   await db.exec(`
     select save_card('Nubank', 'nubank', 1, 8, 5000);
@@ -52,6 +59,27 @@ describe('banco de dados', () => {
          where n.nspname = 'public' and relkind = 'r' and not relrowsecurity`,
       ),
     ).toEqual([]);
+  });
+
+  it('benefício é sempre conta, de tipo conhecido', async () => {
+    await as(ANA);
+    const add = (kind: string, benefit: string) =>
+      rows(
+        `insert into payment_cards(user_id, account, bank_id, kind, benefit, opening_balance, opening_at)
+         values ($1, $2, 'caju', $3, $4, $5, $6) returning benefit`,
+        [
+          ANA,
+          `Caju ${kind} ${benefit}`,
+          kind,
+          benefit,
+          kind === 'account' ? 100 : null,
+          kind === 'account' ? new Date().toISOString() : null,
+        ],
+      );
+    expect(await add('account', 'refeicao')).toEqual([{ benefit: 'refeicao' }]);
+    await expect(add('credit', 'refeicao')).rejects.toThrow(/benefit_check/);
+    await expect(add('account', 'qualquer')).rejects.toThrow(/benefit_check/);
+    await rows('delete from payment_cards where benefit is not null');
   });
 
   it('quem não entrou não lê nada', async () => {

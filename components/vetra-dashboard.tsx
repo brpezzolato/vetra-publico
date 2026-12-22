@@ -1,4 +1,5 @@
 'use client';
+import { isMoneyAccount } from '@/lib/benefits';
 import { useResumeRefresh } from '@/lib/use-resume-refresh';
 import { AppHeader } from '@/components/app-header';
 import { loadingFetch } from '@/lib/loading-activity';
@@ -74,7 +75,7 @@ import {
   VaultFormDialog,
   VaultMoveDialog,
 } from '@/components/vault-dialogs';
-import { isAccount, type PaymentCard } from '@/lib/payment-cards';
+import { type PaymentCard } from '@/lib/payment-cards';
 import { refreshWidgetsOnce } from '@/lib/manual-refresh';
 import { shownOn } from '@/lib/vault-visibility';
 import { useSettled } from '@/lib/screen-transition';
@@ -152,7 +153,7 @@ export default function VetraDashboard({
         .select('*')
         .order('created_at')
         .then(({ data }) => {
-          if (data) setAccounts((data as PaymentCard[]).filter(isAccount));
+          if (data) setAccounts((data as PaymentCard[]).filter(isMoneyAccount));
         });
       const requestData = () =>
         supabase

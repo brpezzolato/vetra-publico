@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isBenefit } from './benefits';
 import { spentByDayOf, type AllowanceDay } from './daily-allowance';
 import { saoDate, type RecurringExpense } from './expense-insights';
 import type { FinancialEntry } from './financial-tracker';
+import type { PaymentCard } from './payment-cards';
 import { allRows } from './supabase/all-rows';
 
 /**
@@ -19,11 +21,21 @@ export async function loadSafeToSpendInputs(
 }> {
   // Os dias no azul contam desde o começo: todos os valores do dia guardados,
   // e os gastos a partir do primeiro deles.
-  const { data: allowances } = await client
-    .from('daily_allowances')
-    .select('day, allowance')
-    .eq('user_id', userId)
-    .order('day');
+  const [{ data: allowances }, { data: cards }] = await Promise.all([
+    client
+      .from('daily_allowances')
+      .select('day, allowance')
+      .eq('user_id', userId)
+      .order('day'),
+    client.from('payment_cards').select('*').eq('user_id', userId),
+  ]);
+  // O que sai de um benefício não mexe no dinheiro livre.
+  const benefits = new Set(
+    ((cards ?? []) as PaymentCard[])
+      .filter(isBenefit)
+      .map((card) => card.account),
+  );
+  const free = (row: { account: string }) => !benefits.has(row.account);
   const since =
     (allowances?.[0]?.day as string | undefined) ?? saoDate(new Date());
   const [{ data: subscriptions }, entries] = await Promise.all([
@@ -38,7 +50,7 @@ export async function loadSafeToSpendInputs(
       client
         .from('financial_entries')
         .select(
-          'entry_type, amount, occurred_at, split_share, excluded_from_totals, excluded_from_daily, installment_group_id, installment_total',
+          'account, entry_type, amount, occurred_at, split_share, excluded_from_totals, excluded_from_daily, installment_group_id, installment_total',
         )
         .eq('user_id', userId)
         .eq('entry_type', 'expense')
@@ -50,9 +62,9 @@ export async function loadSafeToSpendInputs(
         .overrideTypes<FinancialEntry[], { merge: false }>(),
     ),
   ]);
-  const spent = spentByDayOf(entries);
+  const spent = spentByDayOf(entries.filter(free));
   return {
-    subscriptions: (subscriptions ?? []) as RecurringExpense[],
+    subscriptions: ((subscriptions ?? []) as RecurringExpense[]).filter(free),
     spentByDay: Object.fromEntries(
       Object.entries(spent).map(([day, value]) => [day, value.toFixed(2)]),
     ),

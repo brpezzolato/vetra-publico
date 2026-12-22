@@ -8,13 +8,15 @@ import {
   EditBankDialog,
 } from '@/components/bank-dialogs';
 import { fetchBalances, type Balances } from '@/components/account-balances';
+import { AddBenefitDialog } from '@/components/benefit-dialogs';
 import { GroupedRow, GroupedSection } from '@/components/grouped-list';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
+import { benefitName, isBenefit, isMoneyAccount } from '@/lib/benefits';
 import type { CardCycle } from '@/lib/expense-insights';
 import { money } from '@/lib/money';
-import { isAccount, isCreditCard, type PaymentCard } from '@/lib/payment-cards';
+import { isCreditCard, type PaymentCard } from '@/lib/payment-cards';
 import { createClient } from '@/lib/supabase/client';
 
 /** Configurações → Bancos e cartões: tudo o que a pessoa cadastrou. */
@@ -27,7 +29,7 @@ export function BankSettings({
   const [cards, setCards] = useState<PaymentCard[] | null>(null);
   const [cycles, setCycles] = useState<CardCycle[]>([]);
   const [balances, setBalances] = useState<Balances | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'bank' | 'benefit' | null>(null);
   const [editing, setEditing] = useState<PaymentCard | null>(null);
   const [adjusting, setAdjusting] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -59,7 +61,9 @@ export function BankSettings({
   const cycleOf = (account: string) =>
     cycles.find((cycle) => cycle.account === account);
   const balanceOf = (account: string) =>
-    balances?.accounts.find((item) => item.key === account)?.balance;
+    [...(balances?.accounts ?? []), ...(balances?.benefits ?? [])].find(
+      (item) => item.key === account,
+    )?.balance;
 
   if (cards === null)
     return (
@@ -69,7 +73,8 @@ export function BankSettings({
       </output>
     );
 
-  const accounts = cards.filter(isAccount);
+  const accounts = cards.filter(isMoneyAccount);
+  const benefits = cards.filter(isBenefit);
   const credit = cards.filter(isCreditCard);
   const chevron = (
     <ChevronRight
@@ -100,10 +105,16 @@ export function BankSettings({
           tiver, o cartão com o vencimento e o fechamento.
         </p>
       )}
-      <Button variant="glass" onClick={() => setAdding(true)}>
-        <Plus />
-        Adicionar banco
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="glass" onClick={() => setAdding('bank')}>
+          <Plus />
+          Banco
+        </Button>
+        <Button variant="glass" onClick={() => setAdding('benefit')}>
+          <Plus />
+          Benefício
+        </Button>
+      </div>
       {accounts.length > 0 && (
         <GroupedSection
           title="Contas"
@@ -173,10 +184,58 @@ export function BankSettings({
           })}
         </GroupedSection>
       )}
-      {adding && (
+      {benefits.length > 0 && (
+        <GroupedSection title="Benefícios" className="mt-6">
+          {benefits.map((card) => {
+            const balance = balanceOf(card.account);
+            return (
+              <GroupedRow
+                key={card.account}
+                icon={<PaymentCardIcon bankId={card.bank_id} />}
+                title={opener(card)}
+                subtitle={
+                  <span className="tabular-nums">
+                    {benefitName(card.benefit)}
+                    {balance !== undefined && (
+                      <>
+                        {' · '}
+                        <Private>{money(balance)}</Private>
+                      </>
+                    )}
+                  </span>
+                }
+                trailing={
+                  <>
+                    {balance !== undefined && (
+                      <Button
+                        size="sm"
+                        variant="glass-quiet"
+                        className="relative z-10"
+                        aria-label={`Ajustar o saldo de ${card.account}`}
+                        onClick={() => setAdjusting(card.account)}
+                      >
+                        Ajustar
+                      </Button>
+                    )}
+                    {chevron}
+                  </>
+                }
+              />
+            );
+          })}
+        </GroupedSection>
+      )}
+      {adding === 'benefit' && (
+        <AddBenefitDialog
+          cards={cards}
+          onClose={() => setAdding(null)}
+          onSaved={changed}
+        />
+      )}
+      {adding === 'bank' && (
         <AddBankDialog
           cards={cards}
-          onClose={() => setAdding(false)}
+          onClose={() => setAdding(null)}
           onSaved={changed}
         />
       )}

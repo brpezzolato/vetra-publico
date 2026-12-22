@@ -7,8 +7,10 @@ import Link from '@/components/navigation-link';
 import { Private } from '@/components/private-value';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import { AddBankDialog } from '@/components/bank-dialogs';
+import { BenefitRow, type BenefitBalance } from '@/components/benefit-row';
+import { GroupedSection } from '@/components/grouped-list';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { BlueDaysCounter } from '@/components/streak-badge';
 import { Button } from '@/components/ui/button';
@@ -75,6 +77,8 @@ type Plan = {
 export type Balances = {
   accounts: Account[];
   cards: CardLimit[];
+  /** Vales: saldo à parte, fora do "Ainda dá para gastar". */
+  benefits: BenefitBalance[];
   /** Quantos bancos e cartões existem, mesmo sem saldo nem limite. */
   registered: number;
   excluded: Exclusion[];
@@ -88,6 +92,7 @@ export async function fetchBalances(): Promise<Balances> {
   return {
     accounts: body.accounts ?? [],
     cards: body.cards ?? [],
+    benefits: body.benefits ?? [],
     registered: body.registered ?? 0,
     excluded: body.excluded ?? [],
     plan: body.plan ?? null,
@@ -276,22 +281,30 @@ export function AccountBalances() {
         </div>
       </div>
     );
+  const benefitsBlock = <HomeBenefits benefits={balances?.benefits ?? []} />;
   if (!balances?.registered)
     return (
-      <section className="rounded-3xl border bg-card p-5 shadow-xs">
-        <h2 className="text-xl font-semibold tracking-tight">
-          Comece pelo seu banco
-        </h2>
-        <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
-          Informe o saldo da conta e, se tiver, o vencimento e o limite do
-          cartão. Depois é só lançar as compras.
-        </p>
-        <Button variant="glass" className="mt-4" onClick={() => void openAdd()}>
-          <Plus />
-          Adicionar banco
-        </Button>
-        {addDialog}
-      </section>
+      <>
+        <section className="rounded-3xl border bg-card p-5 shadow-xs">
+          <h2 className="text-xl font-semibold tracking-tight">
+            Comece pelo seu banco
+          </h2>
+          <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
+            Informe o saldo da conta e, se tiver, o vencimento e o limite do
+            cartão. Depois é só lançar as compras.
+          </p>
+          <Button
+            variant="glass"
+            className="mt-4"
+            onClick={() => void openAdd()}
+          >
+            <Plus />
+            Adicionar banco
+          </Button>
+          {addDialog}
+        </section>
+        {benefitsBlock}
+      </>
     );
 
   // Pílulas dos bancos no ScrollArea, sem scroll-snap (fazia a home arrastar
@@ -343,8 +356,44 @@ export function AccountBalances() {
         onAdjust={(changed) => void saveAdjusted(changed)}
         pills={pills}
       />
+      {benefitsBlock}
       {addDialog}
     </section>
+  );
+}
+
+/** Os saldos de benefício na home; sem nenhum, o convite numa linha. */
+function HomeBenefits({ benefits }: { benefits: BenefitBalance[] }) {
+  if (!benefits.length)
+    return (
+      <Link
+        href="/beneficios"
+        className="mt-4 flex min-h-12 items-center justify-between gap-3 rounded-[22px] bg-card px-5 text-sm ring-1 ring-border/60 transition-colors hover:bg-muted/40"
+      >
+        <span className="min-w-0 truncate">Vale-refeição ou transporte?</span>
+        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+          Adicionar
+          <ChevronRight aria-hidden="true" className="size-4 opacity-60" />
+        </span>
+      </Link>
+    );
+  return (
+    <GroupedSection
+      title="Benefícios"
+      className="mt-5 first:mt-5"
+      action={
+        <Link
+          href="/beneficios"
+          className="text-[13px] text-muted-foreground underline-offset-4 hover:underline"
+        >
+          Ver tudo
+        </Link>
+      }
+    >
+      {benefits.map((benefit) => (
+        <BenefitRow key={benefit.key} benefit={benefit} />
+      ))}
+    </GroupedSection>
   );
 }
 

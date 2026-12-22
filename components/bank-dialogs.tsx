@@ -2,7 +2,7 @@
 
 import { ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
-import { BankPicker } from '@/components/bank-picker';
+import { BrandPicker } from '@/components/brand-picker';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import {
   AlertDialog,
@@ -25,11 +25,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { bankName, type BankId } from '@/lib/banks';
+import { BENEFIT_TYPES } from '@/lib/benefits';
 import { suggestedClosingDay } from '@/lib/card-billing';
 import type { CardCycle } from '@/lib/expense-insights';
-import { openingDay } from '@/lib/manual-cards';
+import { freeName, openingDay } from '@/lib/manual-cards';
 import { refreshWidgetsOnce } from '@/lib/manual-refresh';
 import { maskMoney, moneyField, moneyOf } from '@/lib/money-input';
 import { isCreditCard, type PaymentCard } from '@/lib/payment-cards';
@@ -52,15 +60,6 @@ const signed = ({ amount, negative }: BalanceDraft) => {
   const value = moneyOf(amount);
   return value ? (negative ? value.negated() : value).toFixed(2) : '0.00';
 };
-
-/** Um nome livre: "Nubank", "Nubank 2"… (o nome é único entre contas e cartões). */
-function freeName(base: string, cards: PaymentCard[]) {
-  const taken = new Set(cards.map((card) => card.account));
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${base} ${n}`)) n++;
-  return `${base} ${n}`;
-}
 
 function BalanceFields({
   id,
@@ -302,7 +301,7 @@ export function AddBankDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="p-5 sm:max-w-md">
         {!bank ? (
           <>
             <DialogHeader>
@@ -311,7 +310,7 @@ export function AddBankDialog({
                 O Vetra não se conecta ao banco: você informa os valores.
               </DialogDescription>
             </DialogHeader>
-            <BankPicker onPick={pick} />
+            <BrandPicker onPick={pick} />
           </>
         ) : (
           <form onSubmit={save} className="min-w-0">
@@ -330,7 +329,7 @@ export function AddBankDialog({
                   <label htmlFor="with-account" className="text-sm font-medium">
                     Conta
                     <span className="block text-xs font-normal text-muted-foreground">
-                      Débito, Pix, vale ou dinheiro
+                      Débito, Pix ou dinheiro
                     </span>
                   </label>
                   <Switch
@@ -348,7 +347,7 @@ export function AddBankDialog({
                         maxLength={80}
                         value={accountName}
                         onChange={(event) => setAccountName(event.target.value)}
-                        placeholder="Ex.: Vale-refeição"
+                        placeholder="Ex.: Carteira"
                         className="h-11"
                       />
                     </div>
@@ -469,13 +468,13 @@ export function AdjustBalanceDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="p-5 sm:max-w-md">
         <form onSubmit={save}>
           <DialogHeader>
             <DialogTitle>Ajustar saldo</DialogTitle>
             <DialogDescription>
-              Digite o saldo que o app do banco mostra agora para {account}. O
-              extrato não muda.
+              Digite o saldo que o app mostra agora para {account}. O extrato
+              não muda.
             </DialogDescription>
           </DialogHeader>
           <div className="my-5">
@@ -515,7 +514,8 @@ export function EditBankDialog({
   onSaved?: () => void | Promise<unknown>;
 }) {
   const credit = isCreditCard(card);
-  const noun = credit ? 'cartão' : 'conta';
+  const noun = credit ? 'cartão' : card.benefit ? 'benefício' : 'conta';
+  const [benefit, setBenefit] = useState(card.benefit ?? null);
   const [bank, setBank] = useState<BankId>(card.bank_id);
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState(card.account);
@@ -558,7 +558,7 @@ export function EditBankDialog({
         })
       : await client
           .from('payment_cards')
-          .update({ bank_id: bank })
+          .update({ bank_id: bank, ...(benefit && { benefit }) })
           .eq('user_id', card.user_id)
           .eq('account', card.account);
     const renamed =
@@ -594,16 +594,19 @@ export function EditBankDialog({
   return (
     <>
       <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="p-5 sm:max-w-md">
           {picking ? (
             <>
               <DialogHeader>
-                <DialogTitle>Qual é o banco?</DialogTitle>
+                <DialogTitle>
+                  {benefit ? 'Qual é o benefício?' : 'Qual é o banco?'}
+                </DialogTitle>
                 <DialogDescription>
                   Muda só o logo e a cor; o nome continua {card.account}.
                 </DialogDescription>
               </DialogHeader>
-              <BankPicker
+              <BrandPicker
+                kind={benefit ? 'benefit' : 'bank'}
                 onPick={(next) => {
                   setBank(next);
                   setPicking(false);
@@ -635,7 +638,11 @@ export function EditBankDialog({
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="edit-bank-name">
-                    {credit ? 'Nome do cartão' : 'Nome da conta'}
+                    {credit
+                      ? 'Nome do cartão'
+                      : benefit
+                        ? 'Nome do benefício'
+                        : 'Nome da conta'}
                   </label>
                   <Input
                     id="edit-bank-name"
@@ -645,6 +652,30 @@ export function EditBankDialog({
                     className="h-11"
                   />
                 </div>
+                {benefit && (
+                  <div className="grid gap-2">
+                    <label htmlFor="edit-benefit">Tipo do benefício</label>
+                    <Select
+                      items={BENEFIT_TYPES.map((type) => ({
+                        value: type.id,
+                        label: type.name,
+                      }))}
+                      value={benefit}
+                      onValueChange={(next) => next && setBenefit(next)}
+                    >
+                      <SelectTrigger id="edit-benefit" className="h-11 w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {BENEFIT_TYPES.map((type) => (
+                          <SelectItem key={type.id} value={type.id}>
+                            {type.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 {credit && (
                   <CardFields bank={bank} value={draft} onChange={setDraft} />
                 )}
@@ -681,7 +712,9 @@ export function EditBankDialog({
             <AlertDialogDescription>
               {credit
                 ? 'O cartão sai das Faturas. As compras já lançadas continuam em Gastos.'
-                : 'O saldo sai da tela inicial. O que já foi lançado continua em Gastos.'}
+                : benefit
+                  ? 'O saldo sai de Benefícios. O que já foi lançado continua em Gastos.'
+                  : 'O saldo sai da tela inicial. O que já foi lançado continua em Gastos.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

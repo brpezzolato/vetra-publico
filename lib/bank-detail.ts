@@ -1,4 +1,5 @@
 import type { BankId } from './banks';
+import type { BenefitType } from './benefits';
 
 /** Uma linha do extrato de uma conta (/bancos/[banco]). */
 export type BankTransaction = {
@@ -30,6 +31,8 @@ export type BankDetail = {
   /** Nome que a pessoa deu à conta. */
   account: string;
   balance: number;
+  /** Vale-refeição e afins; `null` na conta comum. */
+  benefit: BenefitType | null;
   /** Quando o saldo foi informado por último. */
   openingAt: string;
   days: number;

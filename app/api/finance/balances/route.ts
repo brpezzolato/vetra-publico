@@ -1,5 +1,6 @@
 import { accountBalance } from '@/lib/account-balance';
 import { loadAccountInputs, oldestOpening } from '@/lib/accounts-query';
+import { isBenefit, isMoneyAccount } from '@/lib/benefits';
 import { loadCardInvoiceInputs } from '@/lib/card-invoices-query';
 import { errorResponse } from '@/lib/http-security';
 import { isAccount, type PaymentCard } from '@/lib/payment-cards';
@@ -36,9 +37,15 @@ export async function GET() {
     const now = new Date();
     return Response.json(
       {
-        accounts: accounts.map((account) => ({
+        accounts: accounts.filter(isMoneyAccount).map((account) => ({
           key: account.account,
           bank: account.bank_id,
+          balance: accountBalance(account, inputs, now).toNumber(),
+        })),
+        benefits: accounts.filter(isBenefit).map((account) => ({
+          key: account.account,
+          bank: account.bank_id,
+          type: account.benefit,
           balance: accountBalance(account, inputs, now).toNumber(),
         })),
         cards: (invoices.data?.limits ?? []).map((limit) => ({
@@ -49,7 +56,7 @@ export async function GET() {
           limit: Number(limit.credit_limit),
           available: Number(limit.available_limit),
         })),
-        registered: all.length,
+        registered: all.filter((card) => !isBenefit(card)).length,
         excluded: excluded.data ?? [],
         plan,
       },
