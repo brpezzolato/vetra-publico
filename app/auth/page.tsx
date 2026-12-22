@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { EmailCodeForm } from '@/components/email-code-form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -30,6 +31,14 @@ function authError(message: string) {
   return 'Não foi possível entrar agora. Tente de novo.';
 }
 
+/** Erros ao conferir ou pedir o código. */
+const codeError = (message: string) =>
+  /expired|invalid/i.test(message)
+    ? 'Código errado ou vencido. Confira ou peça outro.'
+    : /security purposes|rate limit|too many/i.test(message)
+      ? 'Muitos pedidos seguidos. Espere um pouco e tente de novo.'
+      : 'Não foi possível agora. Confira a internet e tente de novo.';
+
 export default function AuthPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -38,7 +47,9 @@ export default function AuthPage() {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
-  // Chegou pelo link de confirmação do e-mail: a sessão já veio nele.
+  // Conta criada (ou ainda não confirmada): falta o código do e-mail.
+  const [confirming, setConfirming] = useState(false);
+  // Já tem sessão: não há o que fazer aqui.
   useEffect(() => {
     let alive = true;
     void createClient()
@@ -55,22 +66,58 @@ export default function AuthPage() {
     setLoading(true);
     setMessage('');
     const supabase = createClient();
-    const result =
-      mode === 'login'
-        ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({
-            email,
-            password,
-            options: { emailRedirectTo: `${window.location.origin}/auth` },
-          });
-    setLoading(false);
-    if (result.error) return setMessage(authError(result.error.message));
-    if (mode === 'signup' && !result.data.session)
-      return setMessage(
-        'Falta confirmar: abra o link que chegou no seu e-mail e depois entre.',
-      );
+    const address = email.trim();
+    if (mode === 'login') {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: address,
+        password,
+      });
+      if (error?.message.toLowerCase().includes('email not confirmed')) {
+        // Quem fechou a tela antes de digitar o código recebe outro.
+        const sent = await supabase.auth.resend({
+          type: 'signup',
+          email: address,
+        });
+        setLoading(false);
+        // Recusado por pressa: o código anterior acabou de sair e ainda vale.
+        if (sent.error && !/security purposes/i.test(sent.error.message))
+          return setMessage(codeError(sent.error.message));
+        return setConfirming(true);
+      }
+      setLoading(false);
+      if (error) return setMessage(authError(error.message));
+    } else {
+      const { data, error } = await supabase.auth.signUp({
+        email: address,
+        password,
+      });
+      setLoading(false);
+      if (error) return setMessage(authError(error.message));
+      // O Supabase não acusa e-mail repetido: devolve um usuário sem identidade.
+      if (data.user && !data.user.identities?.length)
+        return setMessage(authError('already registered'));
+      if (!data.session) return setConfirming(true);
+    }
     router.replace('/');
     router.refresh();
+  }
+  async function verify(code: string) {
+    const { error } = await createClient().auth.verifyOtp({
+      email: email.trim(),
+      token: code,
+      type: 'email',
+    });
+    if (error) return codeError(error.message);
+    router.replace('/');
+    router.refresh();
+    return '';
+  }
+  async function resend() {
+    const { error } = await createClient().auth.resend({
+      type: 'signup',
+      email: email.trim(),
+    });
+    return error ? codeError(error.message) : '';
   }
   return (
     <main className="relative flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
@@ -108,107 +155,133 @@ export default function AuthPage() {
       {/* No Safari a barra de endereço flutuante cobre a base: espaço extra embaixo. */}
       <section className="relative mx-4 mt-8 mb-[max(1rem,env(safe-area-inset-bottom))] rounded-[28px] border bg-card px-6 pt-6 pb-7 max-md:[@media(display-mode:browser)]:mb-24 sm:mx-auto sm:w-full sm:max-w-md md:mt-10 md:mb-10">
         <h2 className="sr-only">
-          {mode === 'login' ? 'Entrar' : 'Criar sua conta'}
+          {confirming
+            ? 'Confirmar o e-mail'
+            : mode === 'login'
+              ? 'Entrar'
+              : 'Criar sua conta'}
         </h2>
-        <form className="grid gap-3.5" onSubmit={submit}>
-          <div className="grid gap-1.5">
-            <label htmlFor="auth-email" className="text-[13px] font-medium">
-              E-mail
-            </label>
-            <Input
-              type="email"
-              id="auth-email"
-              name="email"
-              autoComplete={mode === 'login' ? 'username' : 'email'}
-              inputMode="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="voce@email.com"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="h-12 rounded-2xl px-4 text-base"
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <label htmlFor="auth-password" className="text-[13px] font-medium">
-              Senha
-            </label>
-            <div className="relative">
-              <Input
-                type={showPassword ? 'text' : 'password'}
-                id="auth-password"
-                name="password"
-                autoComplete={
-                  mode === 'login' ? 'current-password' : 'new-password'
-                }
-                minLength={mode === 'signup' ? 8 : 6}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="h-12 rounded-2xl px-4 pr-12 text-base"
-              />
+        {confirming ? (
+          <EmailCodeForm
+            email={email.trim()}
+            submitLabel="Confirmar e entrar"
+            onVerify={verify}
+            onResend={resend}
+            onBack={() => setConfirming(false)}
+          />
+        ) : (
+          <>
+            <form className="grid gap-3.5" onSubmit={submit}>
+              <div className="grid gap-1.5">
+                <label htmlFor="auth-email" className="text-[13px] font-medium">
+                  E-mail
+                </label>
+                <Input
+                  type="email"
+                  id="auth-email"
+                  name="email"
+                  autoComplete={mode === 'login' ? 'username' : 'email'}
+                  inputMode="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="voce@email.com"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="h-12 rounded-2xl px-4 text-base"
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label
+                  htmlFor="auth-password"
+                  className="text-[13px] font-medium"
+                >
+                  Senha
+                </label>
+                <div className="relative">
+                  <Input
+                    type={showPassword ? 'text' : 'password'}
+                    id="auth-password"
+                    name="password"
+                    autoComplete={
+                      mode === 'login' ? 'current-password' : 'new-password'
+                    }
+                    minLength={mode === 'signup' ? 8 : 6}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="h-12 rounded-2xl px-4 pr-12 text-base"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground"
+                    aria-label={
+                      showPassword ? 'Esconder a senha' : 'Mostrar a senha'
+                    }
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((value) => !value)}
+                  >
+                    {showPassword ? <EyeOff /> : <Eye />}
+                  </Button>
+                </div>
+              </div>
+              {mode === 'login' ? (
+                <Link
+                  href="/auth/nova-senha"
+                  className="-mt-1 justify-self-start text-[13px] text-muted-foreground underline-offset-4 hover:underline"
+                >
+                  Esqueci a senha
+                </Link>
+              ) : (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Ao criar a conta, você aceita os{' '}
+                  <Link href="/termos" className="text-foreground underline">
+                    Termos de uso
+                  </Link>{' '}
+                  e a{' '}
+                  <Link
+                    href="/privacidade"
+                    className="text-foreground underline"
+                  >
+                    Política de privacidade
+                  </Link>
+                  .
+                </p>
+              )}
+              {message && (
+                <p role="alert" className="rounded-2xl bg-muted p-3 text-sm">
+                  {message}
+                </p>
+              )}
               <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground"
-                aria-label={
-                  showPassword ? 'Esconder a senha' : 'Mostrar a senha'
-                }
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((value) => !value)}
+                type="submit"
+                disabled={loading}
+                className="h-[50px] rounded-full text-base"
               >
-                {showPassword ? <EyeOff /> : <Eye />}
+                {loading
+                  ? 'Aguarde…'
+                  : mode === 'login'
+                    ? 'Entrar'
+                    : 'Criar conta'}
               </Button>
-            </div>
-          </div>
-          {mode === 'login' ? (
-            <Link
-              href="/auth/nova-senha"
-              className="-mt-1 justify-self-start text-[13px] text-muted-foreground underline-offset-4 hover:underline"
-            >
-              Esqueci a senha
-            </Link>
-          ) : (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Ao criar a conta, você aceita os{' '}
-              <Link href="/termos" className="text-foreground underline">
-                Termos de uso
-              </Link>{' '}
-              e a{' '}
-              <Link href="/privacidade" className="text-foreground underline">
-                Política de privacidade
-              </Link>
-              .
+            </form>
+            <p className="mt-3.5 text-center text-sm text-muted-foreground">
+              {mode === 'login' ? 'Ainda não tem conta?' : 'Já tem uma conta?'}{' '}
+              <button
+                type="button"
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+                onClick={() => {
+                  setMode(mode === 'login' ? 'signup' : 'login');
+                  setMessage('');
+                }}
+              >
+                {mode === 'login' ? 'Criar conta' : 'Entrar'}
+              </button>
             </p>
-          )}
-          {message && (
-            <p role="alert" className="rounded-2xl bg-muted p-3 text-sm">
-              {message}
-            </p>
-          )}
-          <Button
-            type="submit"
-            disabled={loading}
-            className="h-[50px] rounded-full text-base"
-          >
-            {loading ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}
-          </Button>
-        </form>
-        <p className="mt-3.5 text-center text-sm text-muted-foreground">
-          {mode === 'login' ? 'Ainda não tem conta?' : 'Já tem uma conta?'}{' '}
-          <button
-            type="button"
-            className="font-medium text-foreground underline-offset-4 hover:underline"
-            onClick={() => {
-              setMode(mode === 'login' ? 'signup' : 'login');
-              setMessage('');
-            }}
-          >
-            {mode === 'login' ? 'Criar conta' : 'Entrar'}
-          </button>
-        </p>
+          </>
+        )}
       </section>
     </main>
   );

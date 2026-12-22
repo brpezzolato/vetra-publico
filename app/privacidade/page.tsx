@@ -48,9 +48,10 @@ export default function PrivacyPage() {
           body: (
             <>
               <p>
-                Os dados ficam no Supabase (banco de dados e login) e o app roda
-                na Vercel (hospedagem). As duas empresas só guardam e entregam
-                os dados, e podem fazer isso fora do Brasil. Os servidores
+                Os dados ficam no Supabase (banco de dados e login), o app roda
+                na Vercel (hospedagem) e os códigos de acesso são enviados pelo
+                Gmail, do Google, que recebe só o seu e-mail e o código. Essas
+                empresas podem guardar os dados fora do Brasil. Os servidores
                 registram dados técnicos de acesso, como o endereço IP, por
                 segurança.
               </p>

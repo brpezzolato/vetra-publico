@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="supported-color-schemes" content="light dark" />
+    <title>Recupere a sua senha</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        .page {
+          background: #030303 !important;
+        }
+        .card {
+          background: #111111 !important;
+          border-color: #262626 !important;
+        }
+        .strong {
+          color: #fafafa !important;
+        }
+        .soft {
+          color: #a3a3a3 !important;
+        }
+        .code {
+          background: #1c1c1c !important;
+          border-color: #303030 !important;
+          color: #fafafa !important;
+        }
+        .bar1 {
+          background: #333333 !important;
+        }
+        .bar2 {
+          background: #555555 !important;
+        }
+        .bar3 {
+          background: #fafafa !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="page" style="margin: 0; padding: 0; background: #f4f4f5">
+    <div style="display: none; max-height: 0; overflow: hidden; opacity: 0">
+      Digite este código no Vetra para escolher uma senha nova.
+    </div>
+    <table
+      role="presentation"
+      class="page"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      border="0"
+      style="background: #f4f4f5"
+    >
+      <tr>
+        <td align="center" style="padding: 40px 16px">
+          <table
+            role="presentation"
+            width="100%"
+            cellpadding="0"
+            cellspacing="0"
+            border="0"
+            style="max-width: 440px"
+          >
+            <tr>
+              <td
+                class="card"
+                style="
+                  background: #ffffff;
+                  border: 1px solid #e4e4e7;
+                  border-radius: 24px;
+                  padding: 36px 32px 32px;
+                  font-family:
+                    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+                    Helvetica, Arial, sans-serif;
+                "
+              >
+                <table
+                  role="presentation"
+                  cellpadding="0"
+                  cellspacing="0"
+                  border="0"
+                >
+                  <tr>
+                    <td valign="bottom" style="padding-right: 3px">
+                      <div
+                        class="bar1"
+                        style="
+                          width: 7px;
+                          height: 11px;
+                          border-radius: 2px;
+                          background: #d4d4d8;
+                          font-size: 0;
+                          line-height: 0;
+                        "
+                      >
+                        &nbsp;
+                      </div>
+                    </td>
+                    <td valign="bottom" style="padding-right: 3px">
+                      <div
+                        class="bar2"
+                        style="
+                          width: 7px;
+                          height: 17px;
+                          border-radius: 2px;
+                          background: #a1a1aa;
+                          font-size: 0;
+                          line-height: 0;
+                        "
+                      >
+                        &nbsp;
+                      </div>
+                    </td>
+                    <td valign="bottom" style="padding-right: 10px">
+                      <div
+                        class="bar3"
+                        style="
+                          width: 7px;
+                          height: 24px;
+                          border-radius: 2px;
+                          background: #0a0a0a;
+                          font-size: 0;
+                          line-height: 0;
+                        "
+                      >
+                        &nbsp;
+                      </div>
+                    </td>
+                    <td
+                      valign="bottom"
+                      class="strong"
+                      style="
+                        font-size: 20px;
+                        line-height: 24px;
+                        font-weight: 600;
+                        letter-spacing: -0.6px;
+                        color: #0a0a0a;
+                      "
+                    >
+                      Vetra
+                    </td>
+                  </tr>
+                </table>
+                <h1
+                  class="strong"
+                  style="
+                    margin: 28px 0 0;
+                    font-size: 24px;
+                    line-height: 30px;
+                    font-weight: 600;
+                    letter-spacing: -0.5px;
+                    color: #0a0a0a;
+                  "
+                >
+                  Recupere a sua senha
+                </h1>
+                <p
+                  class="soft"
+                  style="
+                    margin: 10px 0 0;
+                    font-size: 15px;
+                    line-height: 23px;
+                    color: #52525b;
+                  "
+                >
+                  Digite este código na tela do Vetra para escolher uma senha
+                  nova.
+                </p>
+                <div
+                  class="code"
+                  style="
+                    margin: 24px 0 0;
+                    padding: 20px 8px 20px 16px;
+                    border: 1px solid #e4e4e7;
+                    border-radius: 16px;
+                    background: #fafafa;
+                    text-align: center;
+                    font-size: 34px;
+                    line-height: 40px;
+                    font-weight: 600;
+                    letter-spacing: 8px;
+                    color: #0a0a0a;
+                  "
+                >
+                  {{ .Token }}
+                </div>
+                <p
+                  class="soft"
+                  style="
+                    margin: 24px 0 0;
+                    font-size: 13px;
+                    line-height: 20px;
+                    color: #71717a;
+                  "
+                >
+                  O código vale por pouco tempo e só funciona uma vez. Se você
+                  não pediu isto, ignore este e-mail: a sua senha continua a
+                  mesma.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td
+                align="center"
+                class="soft"
+                style="
+                  padding: 20px 16px 0;
+                  font-family:
+                    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+                    Helvetica, Arial, sans-serif;
+                  font-size: 12px;
+                  line-height: 18px;
+                  color: #71717a;
+                "
+              >
+                O Vetra nunca pede a senha do seu banco.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

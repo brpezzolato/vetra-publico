@@ -22,6 +22,11 @@ export function createClient() {
     let identity: string | null | undefined;
     client.auth.onAuthStateChange((event, session) => {
       const next = session?.user.id ?? null;
+      // O código da recuperação já abre a sessão, e ainda falta a senha nova.
+      if (next && window.location.pathname === '/auth/nova-senha') {
+        identity = next;
+        return;
+      }
       if (
         event === 'SIGNED_OUT' ||
         (identity !== undefined && identity !== next)

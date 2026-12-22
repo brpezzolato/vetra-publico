@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { EmailCodeForm } from '@/components/email-code-form';
 import { VetraMark } from '@/components/vetra-mark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
 
-/* Senha nova. O e-mail traz um link e um código: o link serve no mesmo
-   navegador; o código serve em qualquer lugar, inclusive no app instalado no
-   iPhone, onde o link abriria o Safari e a sessão não voltaria para cá. */
+/* Senha nova, por código: um link abriria o Safari em vez do app instalado no
+   iPhone, e a sessão não voltaria para cá. */
 
 const FIELD = 'h-12 rounded-2xl px-4 text-base';
 
@@ -17,12 +17,11 @@ export default function NewPasswordPage() {
   const client = useMemo(() => createClient(), []);
   const [step, setStep] = useState<'email' | 'code' | 'password'>('email');
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Aberta pelo link do e-mail, a sessão de recuperação já existe.
+  // Com sessão (recarregou depois do código), falta só a senha.
   useEffect(() => {
     let alive = true;
     void client.auth.getSession().then(({ data }) => {
@@ -33,28 +32,33 @@ export default function NewPasswordPage() {
     };
   }, [client]);
 
+  async function send() {
+    const { error } = await client.auth.resetPasswordForEmail(email.trim());
+    return error
+      ? 'Não foi possível enviar agora. Espere um minuto e tente de novo.'
+      : '';
+  }
+
+  async function verify(code: string) {
+    const { error } = await client.auth.verifyOtp({
+      email: email.trim(),
+      token: code,
+      type: 'recovery',
+    });
+    if (error) return 'Código errado ou vencido. Confira ou peça outro.';
+    setStep('password');
+    return '';
+  }
+
   async function submit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
     setMessage('');
     if (step === 'email') {
-      const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/auth/nova-senha`,
-      });
-      if (error)
-        setMessage(
-          'Não foi possível enviar agora. Espere um minuto e tente de novo.',
-        );
+      const error = await send();
+      if (error) setMessage(error);
       else setStep('code');
-    } else if (step === 'code') {
-      const { error } = await client.auth.verifyOtp({
-        email: email.trim(),
-        token: code,
-        type: 'recovery',
-      });
-      if (error) setMessage('Código errado ou vencido. Peça outro.');
-      else setStep('password');
     } else {
       const { error } = await client.auth.updateUser({ password });
       if (!error) {
@@ -79,88 +83,70 @@ export default function NewPasswordPage() {
         <h1 className="mt-5 text-2xl font-semibold tracking-tight">
           {step === 'password' ? 'Escolha a senha nova' : 'Recuperar a senha'}
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          {step === 'email'
-            ? 'Informe o e-mail da conta para receber um código.'
-            : step === 'code'
-              ? `Se houver uma conta com ${email.trim()}, o e-mail chega em instantes. Digite o código que veio nele.`
+        {step !== 'code' && (
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            {step === 'email'
+              ? 'Informe o e-mail da conta para receber um código.'
               : 'Pelo menos 8 caracteres.'}
-        </p>
-        <form className="mt-5 grid gap-3.5" onSubmit={submit}>
-          {step === 'email' && (
-            <Input
-              type="email"
-              aria-label="E-mail"
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="voce@email.com"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className={FIELD}
+          </p>
+        )}
+        {step === 'code' ? (
+          <div className="mt-3">
+            <EmailCodeForm
+              email={email.trim()}
+              submitLabel="Continuar"
+              onVerify={verify}
+              onResend={send}
+              onBack={() => setStep('email')}
             />
-          )}
-          {step === 'code' && (
-            <Input
-              aria-label="Código do e-mail"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="Código"
-              required
-              minLength={6}
-              value={code}
-              onChange={(event) =>
-                setCode(event.target.value.replace(/\D/g, '').slice(0, 10))
-              }
-              className={`${FIELD} tracking-widest tabular-nums`}
-            />
-          )}
-          {step === 'password' && (
-            <Input
-              type="password"
-              aria-label="Senha nova"
-              autoComplete="new-password"
-              minLength={8}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className={FIELD}
-            />
-          )}
-          {message && (
-            <p role="alert" className="rounded-2xl bg-muted p-3 text-sm">
-              {message}
-            </p>
-          )}
-          <Button
-            type="submit"
-            disabled={busy}
-            className="h-[50px] rounded-full text-base"
-          >
-            {busy
-              ? 'Aguarde…'
-              : step === 'email'
-                ? 'Enviar código'
-                : step === 'code'
-                  ? 'Continuar'
-                  : 'Salvar senha'}
-          </Button>
-        </form>
-        <p className="mt-4 flex justify-center gap-5 text-sm text-muted-foreground">
-          {step === 'code' && (
-            <button
-              type="button"
-              className="underline-offset-4 hover:underline"
-              onClick={() => {
-                setStep('email');
-                setCode('');
-                setMessage('');
-              }}
+          </div>
+        ) : (
+          <form className="mt-5 grid gap-3.5" onSubmit={submit}>
+            {step === 'email' && (
+              <Input
+                type="email"
+                aria-label="E-mail"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="voce@email.com"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className={FIELD}
+              />
+            )}
+            {step === 'password' && (
+              <Input
+                type="password"
+                aria-label="Senha nova"
+                autoComplete="new-password"
+                minLength={8}
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className={FIELD}
+              />
+            )}
+            {message && (
+              <p role="alert" className="rounded-2xl bg-muted p-3 text-sm">
+                {message}
+              </p>
+            )}
+            <Button
+              type="submit"
+              disabled={busy}
+              className="h-[50px] rounded-full text-base"
             >
-              Pedir outro
-            </button>
-          )}
+              {busy
+                ? 'Aguarde…'
+                : step === 'email'
+                  ? 'Enviar código'
+                  : 'Salvar senha'}
+            </Button>
+          </form>
+        )}
+        <p className="mt-4 flex justify-center text-sm text-muted-foreground">
           <Link href="/auth" className="underline-offset-4 hover:underline">
             Voltar para entrar
           </Link>
