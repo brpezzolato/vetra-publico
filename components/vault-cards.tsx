@@ -3,7 +3,7 @@
 import { money } from '@/lib/money';
 import { useEffect, useRef } from 'react';
 import Link from '@/components/navigation-link';
-import Image from 'next/image';
+import { BankLogo } from '@/components/bank-logo';
 import Decimal from 'decimal.js';
 import { ChevronRight, PiggyBank as PiggyIcon } from 'lucide-react';
 import type { PiggyBank, DailyRate } from '@/lib/domain';
@@ -127,13 +127,10 @@ export function VaultCards({
                 >
                   <span className="grid size-10 shrink-0 place-items-center rounded-full border bg-background">
                     {vault.image ? (
-                      <Image
+                      <BankLogo
                         src={vault.image}
-                        alt=""
-                        width={22}
-                        height={22}
-                        unoptimized
-                        className="size-5.5 rounded-full object-contain"
+                        size={22}
+                        className="size-5.5"
                       />
                     ) : (
                       <PiggyIcon className="size-4 text-muted-foreground" />
@@ -217,14 +214,13 @@ export function VaultCards({
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted">
             {card.image ? (
-              <Image
+              <BankLogo
                 src={card.image}
-                alt=""
-                width={28}
-                height={28}
-                unoptimized
-                loading="eager"
-                className={`size-7 rounded-full object-contain ${card.id === 'all' ? 'invert dark:invert-0' : ''}`}
+                size={28}
+                className={cn(
+                  'size-7',
+                  card.id === 'all' && 'invert dark:invert-0',
+                )}
               />
             ) : (
               <PiggyIcon className="size-5 text-muted-foreground" />

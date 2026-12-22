@@ -1,6 +1,6 @@
 /**
  * O acervo de bancos do Vetra: os 20 que a pessoa escolhe ao cadastrar conta,
- * cartão ou cofrinho. O logo de cada um é `public/bancos/<id>.webp` (origem em
+ * cartão ou cofrinho. O logo de cada um é `public/bancos/<id>.png` (origem em
  * public/bancos/SOURCES.md). `search` são outros nomes pelos quais a pessoa
  * procura; `match` reconhece o banco pelo nome dado ao cartão.
  *
@@ -174,7 +174,7 @@ export const bankName = (id: string | null | undefined) =>
   bankById(id)?.name ?? OTHER_BANK_NAME;
 
 export const bankLogoOf = (id: string | null | undefined): string | null =>
-  bankById(id) ? `/bancos/${id}.webp` : null;
+  bankById(id) ? `/bancos/${id}.png` : null;
 
 /** O banco pelo nome de um cartão ou conta; bandeira não é banco. */
 export const suggestedBank = (text: string): BankId =>
@@ -188,3 +188,12 @@ export function searchBanks(query: string): readonly Bank[] {
     `${plain(bank.name)} ${bank.search}`.includes(wanted),
   );
 }
+
+/** Logos escuros, que somem no tema escuro e têm versão clara. */
+const DARK_LOGOS = ['btg', 'c6', 'caixa', 'pan', 'safra', 'xp'];
+
+/** A versão clara de um logo do acervo; `null` se ele serve nos dois temas. */
+export const darkBankLogo = (src: string): string | null =>
+  DARK_LOGOS.some((id) => src === `/bancos/${id}.png`)
+    ? src.replace('.png', '-claro.png')
+    : null;

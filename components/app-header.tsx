@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import Image from 'next/image';
 import {
   CalendarDays,
   CloudDownload,
@@ -24,6 +23,7 @@ import {
 import Link from '@/components/navigation-link';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { BankLogo } from '@/components/bank-logo';
 import { bankLogo } from '@/lib/domain';
 import { cn } from '@/lib/utils';
 import { refreshMountedWidgets } from '@/lib/manual-refresh';
@@ -159,15 +159,7 @@ export function AppHeader({
             >
               <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted p-1">
                 {logo ? (
-                  <Image
-                    src={logo}
-                    alt=""
-                    width={24}
-                    height={24}
-                    unoptimized
-                    loading="eager"
-                    className="size-full object-contain"
-                  />
+                  <BankLogo src={logo} size={24} className="size-full" />
                 ) : (
                   <PiggyBank className="size-4" />
                 )}

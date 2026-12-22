@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { BankLogo } from '@/components/bank-logo';
 import { Wallet } from 'lucide-react';
 import { bankLogoOf } from '@/lib/banks';
 import type { PaymentMethodId } from '@/lib/payment-cards';
@@ -14,7 +14,7 @@ const SIZES = {
 } as const;
 
 /**
- * O logo do banco de um cartão ou conta, num quadrado de cantos arredondados.
+ * O logo do banco de um cartão ou conta, sem fundo.
  * Usado em faturas, compras, assinaturas e parcelas. Fora do acervo
  * (lib/banks.ts), uma carteira neutra.
  */
@@ -34,30 +34,21 @@ export function PaymentCardIcon({
     <span
       aria-hidden="true"
       className={cn(
-        'relative grid shrink-0 place-items-center overflow-hidden bg-muted text-muted-foreground',
+        'grid shrink-0 place-items-center text-muted-foreground',
         box,
+        // Só a carteira neutra tem fundo; o logo fica solto.
+        !logo && 'bg-muted',
       )}
     >
       {logo ? (
-        <Image
+        <BankLogo
           src={logo}
-          alt=""
-          width={px}
-          height={px}
-          unoptimized
-          loading="eager"
-          decoding="sync"
-          className={
-            bankId === 'pix'
-              ? 'size-3/5 object-contain'
-              : 'size-full object-cover'
-          }
+          size={px}
+          className={size === 'pill' ? 'size-7' : 'size-full'}
         />
       ) : (
         <Wallet className="size-1/2" />
       )}
-      {/* Fio na borda: logo de fundo branco no tema claro e preto no escuro. */}
-      <span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-foreground/10 ring-inset" />
     </span>
   );
 }

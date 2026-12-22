@@ -1,13 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BANKS, bankLogoOf, searchBanks, suggestedBank } from './banks';
+import {
+  BANKS,
+  bankLogoOf,
+  darkBankLogo,
+  searchBanks,
+  suggestedBank,
+} from './banks';
 
 describe('acervo de bancos', () => {
   it('tem 20 bancos, cada um com id único e logo na pasta', () => {
     expect(BANKS).toHaveLength(20);
     expect(new Set(BANKS.map((bank) => bank.id)).size).toBe(20);
-    for (const bank of BANKS)
+    for (const bank of BANKS) {
       expect(existsSync(`public${bankLogoOf(bank.id)}`), bank.id).toBe(true);
+      const light = darkBankLogo(bankLogoOf(bank.id)!);
+      if (light) expect(existsSync(`public${light}`), light).toBe(true);
+    }
   });
   it('a migração aceita exatamente os mesmos bancos', () => {
     const sql = readFileSync('supabase/migrations/0001_vetra.sql', 'utf8');

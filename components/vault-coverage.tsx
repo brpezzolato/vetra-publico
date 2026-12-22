@@ -2,7 +2,6 @@
 
 import { dateFormat } from '@/lib/intl-cache';
 import { useMemo, useState } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
 import { CheckCircle2, Plus, TriangleAlert } from 'lucide-react';
@@ -18,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { buildCreditCardInvoices, ownBalance } from '@/lib/card-invoices';
 import type { CardInvoiceInputs } from '@/lib/card-invoices-query';
+import { BankLogo } from '@/components/bank-logo';
 import { bankLogo } from '@/lib/domain';
 import { calculatePortfolio } from '@/lib/portfolio';
 import { useAccountPreference } from '@/lib/use-account-preference';
@@ -209,14 +209,11 @@ export function VaultCoverage({
                 onClick={() => chooseVault(chip.id)}
               >
                 {chip.logo && (
-                  <Image
+                  <BankLogo
                     src={chip.logo}
-                    alt=""
-                    aria-hidden="true"
-                    width={32}
-                    height={32}
-                    unoptimized
-                    className="size-4 rounded-full object-contain"
+                    size={16}
+                    className="size-4"
+                    inverted={isOn(chip.id)}
                   />
                 )}
                 {chip.label}
