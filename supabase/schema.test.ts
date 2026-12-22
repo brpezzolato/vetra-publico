@@ -45,6 +45,12 @@ beforeAll(async () => {
   );
   await db.exec(clear);
   await db.exec(clear);
+  const daily = readFileSync(
+    'supabase/migrations/0004_beneficio_no_valor_do_dia.sql',
+    'utf8',
+  );
+  await db.exec(daily);
+  await db.exec(daily);
   await as(ANA);
   await db.exec(`
     select save_card('Nubank', 'nubank', 1, 8, 5000);

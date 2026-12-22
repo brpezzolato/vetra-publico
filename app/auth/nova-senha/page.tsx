@@ -9,32 +9,53 @@ import { Input } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
 
 /* Senha nova, por código: um link abriria o Safari em vez do app instalado no
-   iPhone, e a sessão não voltaria para cá. */
+   iPhone, e a sessão não voltaria para cá. Serve para quem esqueceu a senha e
+   para quem já entrou: nos dois casos o código do e-mail vem antes. */
 
 const FIELD = 'h-12 rounded-2xl px-4 text-base';
+/** Código conferido há pouco: recarregar a tela não pede outro. */
+const VERIFIED_KEY = 'vetra:password-code-at';
+const VERIFIED_MS = 10 * 60_000;
+
+const recentlyVerified = () => {
+  try {
+    const at = Number(sessionStorage.getItem(VERIFIED_KEY));
+    return at > 0 && Date.now() - at < VERIFIED_MS;
+  } catch {
+    return false;
+  }
+};
+const markVerified = (verified: boolean) => {
+  try {
+    if (verified) sessionStorage.setItem(VERIFIED_KEY, String(Date.now()));
+    else sessionStorage.removeItem(VERIFIED_KEY);
+  } catch {}
+};
+
+const TITLES = {
+  email: 'Trocar a senha',
+  code: 'Trocar a senha',
+  password: 'Escolha a senha nova',
+  done: 'Senha trocada',
+};
 
 export default function NewPasswordPage() {
   const client = useMemo(() => createClient(), []);
-  const [step, setStep] = useState<'email' | 'code' | 'password' | 'done'>(
-    'email',
-  );
-  // Veio de Configurações → Sua conta: e-mail fixo e código mesmo logado.
-  const [fromAccount, setFromAccount] = useState(false);
+  const [step, setStep] = useState<keyof typeof TITLES>('email');
   const [email, setEmail] = useState('');
+  // Já entrou: o código só pode ir para o e-mail da própria conta.
+  const [signedIn, setSignedIn] = useState(false);
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Com sessão (recarregou depois do código), falta só a senha.
   useEffect(() => {
     let alive = true;
-    const account = new URLSearchParams(window.location.search).has('conta');
     void client.auth.getSession().then(({ data }) => {
       if (!alive || !data.session) return;
-      if (account && data.session.user.email) {
-        setFromAccount(true);
-        setEmail(data.session.user.email);
-      } else setStep('password');
+      setEmail(data.session.user.email ?? '');
+      setSignedIn(true);
+      if (recentlyVerified()) setStep('password');
     });
     return () => {
       alive = false;
@@ -55,6 +76,7 @@ export default function NewPasswordPage() {
       type: 'recovery',
     });
     if (error) return 'Código errado ou vencido. Confira ou peça outro.';
+    markVerified(true);
     setStep('password');
     return '';
   }
@@ -71,21 +93,17 @@ export default function NewPasswordPage() {
     } else {
       const { error } = await client.auth.updateUser({ password });
       if (!error) {
-        if (fromAccount) {
-          setBusy(false);
-          setStep('done');
-          return;
-        }
-        window.location.replace('/');
-        return;
-      }
-      setMessage(
-        /different from the old/i.test(error.message)
-          ? 'Escolha uma senha diferente da anterior.'
-          : /session/i.test(error.message)
-            ? 'O pedido venceu. Peça outro código.'
-            : 'Não foi possível trocar a senha. Tente outra, mais longa.',
-      );
+        markVerified(false);
+        setPassword('');
+        setStep('done');
+      } else
+        setMessage(
+          /different from the old/i.test(error.message)
+            ? 'Escolha uma senha diferente da anterior.'
+            : /session/i.test(error.message)
+              ? 'O pedido venceu. Peça outro código.'
+              : 'Não foi possível trocar a senha. Tente outra, mais longa.',
+        );
     }
     setBusy(false);
   }
@@ -95,23 +113,22 @@ export default function NewPasswordPage() {
       <section className="w-full max-w-md rounded-[28px] border bg-card px-6 pt-6 pb-7">
         <VetraMark className="size-9" />
         <h1 className="mt-5 text-2xl font-semibold tracking-tight">
-          {step === 'done'
-            ? 'Senha trocada'
-            : step === 'password'
-              ? 'Escolha a senha nova'
-              : fromAccount
-                ? 'Trocar a senha'
-                : 'Recuperar a senha'}
+          {TITLES[step]}
         </h1>
         {step !== 'code' && (
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            {step === 'done'
-              ? 'Use a senha nova da próxima vez que entrar.'
-              : step === 'password'
-                ? 'Pelo menos 8 caracteres.'
-                : fromAccount
-                  ? 'Vamos enviar um código para o e-mail da sua conta.'
-                  : 'Informe o e-mail da conta para receber um código.'}
+            {step === 'done' ? (
+              'Use a senha nova da próxima vez que entrar.'
+            ) : step === 'password' ? (
+              'Pelo menos 8 caracteres.'
+            ) : signedIn ? (
+              <>
+                O código vai para{' '}
+                <span className="break-all text-foreground">{email}</span>.
+              </>
+            ) : (
+              'Informe o e-mail da conta para receber um código.'
+            )}
           </p>
         )}
         {step === 'code' ? (
@@ -121,21 +138,28 @@ export default function NewPasswordPage() {
               submitLabel="Continuar"
               onVerify={verify}
               onResend={send}
-              onBack={fromAccount ? undefined : () => setStep('email')}
+              onBack={signedIn ? undefined : () => setStep('email')}
             />
           </div>
-        ) : step === 'done' ? null : (
+        ) : step === 'done' ? (
+          <Button
+            className="mt-5 h-[50px] w-full rounded-full text-base"
+            onClick={() => window.location.replace('/')}
+          >
+            Ir para o Vetra
+          </Button>
+        ) : (
           <form className="mt-5 grid gap-3.5" onSubmit={submit}>
-            {step === 'email' && (
+            {step === 'email' && !signedIn && (
               <Input
                 type="email"
                 aria-label="E-mail"
                 autoComplete="username"
+                inputMode="email"
                 autoCapitalize="none"
                 spellCheck={false}
                 placeholder="voce@email.com"
                 required
-                readOnly={fromAccount}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 className={FIELD}
@@ -171,25 +195,16 @@ export default function NewPasswordPage() {
             </Button>
           </form>
         )}
-        <p className="mt-4 flex justify-center text-sm text-muted-foreground">
-          {fromAccount ? (
-            // Recarrega de propósito: o código abriu outra sessão, e o
-            // bloqueio por biometria precisa ser conferido de novo.
-            <button
-              type="button"
-              onClick={() =>
-                window.location.assign('/configuracoes?secao=conta')
-              }
+        {step !== 'done' && (
+          <p className="mt-4 flex justify-center text-sm text-muted-foreground">
+            <Link
+              href={signedIn ? '/configuracoes?secao=conta' : '/auth'}
               className="underline-offset-4 hover:underline"
             >
-              Voltar para a conta
-            </button>
-          ) : (
-            <Link href="/auth" className="underline-offset-4 hover:underline">
-              Voltar para entrar
+              {signedIn ? 'Cancelar' : 'Voltar para entrar'}
             </Link>
-          )}
-        </p>
+          </p>
+        )}
       </section>
     </main>
   );

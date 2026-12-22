@@ -14,7 +14,12 @@ import { safeToSpend } from './safe-to-spend';
    Janela de 3 dias úteis (compra lançada depois): o gasto se corrige sozinho, o
    valor só pode DIMINUIR (`adjustAllowances`) e os dias são provisórios. */
 
-export type AllowanceDay = { day: string; allowance: number | string };
+export type AllowanceDay = {
+  day: string;
+  allowance: number | string;
+  /** Quanto de `allowance` veio dos benefícios. */
+  benefit_allowance?: number | string | null;
+};
 
 /** Quantos dias úteis uma compra no cartão pode levar para chegar. */
 export const SETTLE_BUSINESS_DAYS = 3;
@@ -84,7 +89,8 @@ export function settlesOn(day: string) {
 
 /**
  * Recalcula os valores da janela provisória com o que chegou depois e fica
- * com o menor. Devolve a lista e os dias que mudaram.
+ * com o menor. `room` e `spentByDay` sem os benefícios: a parte deles é a que o
+ * dia guardou. Devolve a lista e os dias que mudaram.
  */
 export function adjustAllowances({
   today,
@@ -92,15 +98,12 @@ export function adjustAllowances({
   allowances,
   spentByDay,
   subscriptions,
-  extraPerDay = 0,
 }: {
   today: string;
   room: Decimal.Value;
   allowances: AllowanceDay[];
   spentByDay: Record<string, Decimal.Value>;
   subscriptions: RecurringExpense[];
-  /** Valor do dia que vem de fora de `room` (os benefícios), somado a cada dia. */
-  extraPerDay?: Decimal.Value;
 }) {
   const since = provisionalSince(today);
   const changed: AllowanceDay[] = [];
@@ -115,13 +118,89 @@ export function adjustAllowances({
         room: new Decimal(room).plus(spentSince),
         subscriptions,
       }).perDay,
-    ).plus(extraPerDay);
+    ).plus(item.benefit_allowance ?? 0);
     if (!recomputed.lt(item.allowance)) return item;
-    const next = { day: item.day, allowance: recomputed.toFixed(2) };
+    const next = { ...item, allowance: recomputed.toFixed(2) };
     changed.push(next);
     return next;
   });
   return { adjusted, changed };
+}
+
+/**
+ * Troca a parte dos benefícios no valor de hoje pela de agora (depósito novo,
+ * benefício ligado ou desligado). Os outros dias ficam como foram vividos.
+ */
+export function withBenefitsToday(
+  allowances: AllowanceDay[],
+  today: string,
+  benefits: Decimal.Value,
+) {
+  const changed: AllowanceDay[] = [];
+  const next = allowances.map((item) => {
+    const before = new Decimal(item.benefit_allowance ?? 0);
+    if (item.day !== today || before.eq(benefits)) return item;
+    const own = Decimal.max(new Decimal(item.allowance).minus(before), 0);
+    const updated = {
+      ...item,
+      allowance: own.plus(benefits).toFixed(2),
+      benefit_allowance: new Decimal(benefits).toFixed(2),
+    };
+    changed.push(updated);
+    return updated;
+  });
+  return { allowances: next, changed };
+}
+
+/**
+ * Gasto por dia na mesma régua do valor de cada dia: a compra no benefício só
+ * pesa no dia em que ele fez parte do valor. `liveDay` (hoje) sempre conta.
+ */
+export function spentWithBenefits({
+  spentByDay,
+  benefitSpent,
+  allowances,
+  liveDay,
+}: {
+  spentByDay: Record<string, Decimal.Value>;
+  /** Um mapa dia → gasto por benefício. */
+  benefitSpent: Record<string, Decimal.Value>[];
+  allowances: AllowanceDay[];
+  liveDay?: string;
+}) {
+  const counted = new Set(
+    allowances
+      .filter((item) => new Decimal(item.benefit_allowance ?? 0).gt(0))
+      .map((item) => item.day),
+  );
+  if (liveDay) counted.add(liveDay);
+  const total: Record<string, Decimal> = Object.fromEntries(
+    Object.entries(spentByDay).map(([day, value]) => [day, new Decimal(value)]),
+  );
+  for (const map of benefitSpent)
+    for (const [day, value] of Object.entries(map))
+      if (counted.has(day))
+        total[day] = (total[day] ?? new Decimal(0)).plus(value);
+  return total;
+}
+
+/** O mesmo, a partir dos lançamentos (Resumo e retrospectiva). */
+export function spentForAllowances(
+  entries: FinancialEntry[],
+  allowances: AllowanceDay[],
+  benefitAccounts: Set<string>,
+) {
+  return spentWithBenefits({
+    spentByDay: spentByDayOf(
+      entries.filter((entry) => !benefitAccounts.has(entry.account)),
+    ),
+    benefitSpent: [
+      spentByDayOf(
+        entries.filter((entry) => benefitAccounts.has(entry.account)),
+      ),
+    ],
+    allowances,
+  });
 }
 
 /** O dia dentro do valor? (gasto até o valor, ao centavo) */

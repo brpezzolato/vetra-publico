@@ -26,6 +26,8 @@ import {
   itemKey,
   type CalendarSettings,
 } from '@/lib/calendar-settings';
+import { DEPOSIT_PREF, type DepositChoices } from '@/lib/benefit-cycle';
+import { isBenefit } from '@/lib/benefits';
 import { useAccountPreference } from '@/lib/use-account-preference';
 import type { CardInvoiceInputs } from '@/lib/card-invoices-query';
 import { saoDate, type RecurringExpense } from '@/lib/expense-insights';
@@ -34,7 +36,7 @@ import {
   type CalendarEvent,
   type CalendarEventKind,
 } from '@/lib/month-calendar';
-import { spentByDayOf, type AllowanceDay } from '@/lib/daily-allowance';
+import { spentForAllowances, type AllowanceDay } from '@/lib/daily-allowance';
 import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import type { FinancialEntry } from '@/lib/financial-tracker';
@@ -77,7 +79,7 @@ const dayTitle = (day: string, today: string) =>
 const shortDay = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
 
 /** O que entra (mostra "+" no valor). */
-const INCOMING = new Set<CalendarEventKind>(['salary', 'advance']);
+const INCOMING = new Set<CalendarEventKind>(['benefit', 'salary', 'advance']);
 /** Tipos que nunca têm valor (não mostram "Previsto"). */
 const NO_AMOUNT = new Set<CalendarEventKind>(['holiday', 'custom']);
 
@@ -99,6 +101,7 @@ export function PeriodSummaryView({
   allowances = [],
   invoices,
   subscriptions = [],
+  benefitDeposits = [],
 }: {
   entries: FinancialEntry[];
   cards: PaymentCard[];
@@ -107,6 +110,8 @@ export function PeriodSummaryView({
   /** O que as faturas precisam, do mesmo carregamento da tela de Faturas. */
   invoices?: CardInvoiceInputs;
   subscriptions?: RecurringExpense[];
+  /** Recargas dos benefícios, para o calendário. */
+  benefitDeposits?: FinancialEntry[];
 }) {
   const [entries, setEntries] = useState(initialEntries);
   const [selected, setSelected] = useState<FinancialEntry | null>(null);
@@ -128,13 +133,21 @@ export function PeriodSummaryView({
   const [configuring, setConfiguring] = useState(false);
   const items = useMemo(() => calendarItems(calendarPrefs), [calendarPrefs]);
   const order = useMemo(() => [...items.keys()], [items]);
+  // Próximo depósito escolhido à mão na tela de Benefícios.
+  const { value: depositChoices } =
+    useAccountPreference<DepositChoices>(DEPOSIT_PREF);
   const calendarOptions = useMemo(
     () => ({
+      benefits: {
+        cards: cards.filter(isBenefit),
+        deposits: benefitDeposits,
+        choices: depositChoices,
+      },
       income: incomeSchedule(calendarPrefs),
       custom: calendarPrefs?.custom ?? [],
       hidden: [...items].filter(([, item]) => item.hidden).map(([key]) => key),
     }),
-    [calendarPrefs, items],
+    [calendarPrefs, items, cards, benefitDeposits, depositChoices],
   );
   const styleOf = (event: Pick<CalendarEvent, 'kind' | 'itemId'>) => {
     const item = items.get(itemKey(event.kind, event.itemId));
@@ -146,7 +159,15 @@ export function PeriodSummaryView({
 
   const dayView = useMemo(() => daySummary(entries, day), [entries, day]);
   // O gasto de cada dia como o valor do dia o mede (lib/daily-allowance.ts).
-  const spentByDay = useMemo(() => spentByDayOf(entries), [entries]);
+  const spentByDay = useMemo(
+    () =>
+      spentForAllowances(
+        entries,
+        allowances,
+        new Set(cards.filter(isBenefit).map((card) => card.account)),
+      ),
+    [entries, allowances, cards],
+  );
   const monthView = useMemo(
     () => monthSummary(entries, month),
     [entries, month],

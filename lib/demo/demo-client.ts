@@ -430,9 +430,11 @@ export function demoClient(): SupabaseClient {
         if (data?.full_name) DEMO_USER.user_metadata.full_name = data.full_name;
         return { data: { user: DEMO_USER }, error: null };
       },
-      resetPasswordForEmail: async () => ({
-        data: null,
-        error: { message: 'demo' },
+      // Trocar a senha: percorre a tela, sem enviar nem mudar nada.
+      resetPasswordForEmail: async () => ({ data: {}, error: null }),
+      verifyOtp: async () => ({
+        data: { session: DEMO_SESSION, user: DEMO_USER },
+        error: null,
       }),
     },
     channel: () => {

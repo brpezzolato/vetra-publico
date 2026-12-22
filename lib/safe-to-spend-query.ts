@@ -24,12 +24,12 @@ export async function loadSafeToSpendInputs(
   const [{ data: allowances }, { data: cards }] = await Promise.all([
     client
       .from('daily_allowances')
-      .select('day, allowance')
+      .select('day, allowance, benefit_allowance')
       .eq('user_id', userId)
       .order('day'),
     client.from('payment_cards').select('*').eq('user_id', userId),
   ]);
-  // O que sai de um benefício não mexe no dinheiro livre.
+  // O benefício tem o seu próprio valor do dia (lib/benefit-cycle.ts).
   const benefits = new Set(
     ((cards ?? []) as PaymentCard[])
       .filter(isBenefit)

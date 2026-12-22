@@ -78,6 +78,8 @@ try {
   console.log('Benefícios: prontos.');
   await sql(file('supabase/migrations/0003_limpar_dados.sql'));
   console.log('Limpar meus dados: pronto.');
+  await sql(file('supabase/migrations/0004_beneficio_no_valor_do_dia.sql'));
+  console.log('Benefício no valor do dia: pronto.');
 
   const auth = {
     mailer_autoconfirm: false,

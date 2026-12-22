@@ -20,7 +20,7 @@ export function EmailCodeForm({
   submitLabel: string;
   onVerify: (code: string) => Promise<string>;
   onResend: () => Promise<string>;
-  /** Sem ele, o e-mail é fixo e não há "Trocar e-mail". */
+  /** Sem ele, o e-mail é fixo (quem já entrou). */
   onBack?: () => void;
 }) {
   const [code, setCode] = useState('');

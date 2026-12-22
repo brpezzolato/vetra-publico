@@ -3,6 +3,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
 import { BrandPicker } from '@/components/brand-picker';
+import { DateInput } from '@/components/date-input';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -21,6 +22,7 @@ import {
   RECHARGE_CATEGORY,
   type BenefitType,
 } from '@/lib/benefits';
+import { saoDate } from '@/lib/expense-insights';
 import { freeName } from '@/lib/manual-cards';
 import { refreshWidgetsOnce } from '@/lib/manual-refresh';
 import { maskMoney, moneyOf } from '@/lib/money-input';
@@ -211,6 +213,9 @@ export function RechargeDialog({
   onSaved?: Saved;
 }) {
   const [amount, setAmount] = useState('');
+  const today = saoDate(new Date());
+  const [day, setDay] = useState(today);
+  const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -219,6 +224,7 @@ export function RechargeDialog({
     if (busy) return;
     const value = moneyOf(amount);
     if (!value?.gt(0)) return setError('Informe quanto caiu.');
+    if (!day || day > today) return setError('Informe o dia do depósito.');
     setBusy(true);
     setError('');
     const client = createClient();
@@ -228,15 +234,16 @@ export function RechargeDialog({
           user_id: user.id,
           entry_type: 'income',
           amount: value.toFixed(2),
-          description: 'Recarga',
+          description: description.trim() || 'Recarga',
           category: RECHARGE_CATEGORY,
           account,
-          occurred_at: new Date().toISOString(),
+          occurred_at:
+            day === today ? new Date().toISOString() : `${day}T12:00:00-03:00`,
           excluded_from_totals: true,
         })
       : { error: new Error('sem sessão') };
     if (failure) {
-      setError('Não foi possível salvar a recarga. Tente de novo.');
+      setError('Não foi possível salvar o depósito. Tente de novo.');
       setBusy(false);
       return;
     }
@@ -250,9 +257,10 @@ export function RechargeDialog({
       <DialogContent className="p-5 sm:max-w-sm">
         <form onSubmit={save}>
           <DialogHeader>
-            <DialogTitle>Recarga</DialogTitle>
+            <DialogTitle>Registrar depósito</DialogTitle>
             <DialogDescription>
-              Soma no saldo de {account}. Não conta como renda do mês.
+              Soma no saldo de {account}, sem contar como renda. Se for de antes
+              do saldo informado, entra só no histórico.
             </DialogDescription>
           </DialogHeader>
           <div className="my-5 grid gap-2 text-sm">
@@ -265,6 +273,26 @@ export function RechargeDialog({
               value={amount}
               onChange={(event) => setAmount(maskMoney(event.target.value))}
               className="h-11 tabular-nums"
+            />
+            <label htmlFor="recharge-day" className="mt-2">
+              Dia do depósito
+            </label>
+            <DateInput
+              id="recharge-day"
+              value={day}
+              onValueChange={setDay}
+              max={today}
+            />
+            <label htmlFor="recharge-description" className="mt-2">
+              Descrição (opcional)
+            </label>
+            <Input
+              id="recharge-description"
+              maxLength={160}
+              placeholder="Recarga"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              className="h-11"
             />
           </div>
           {error && (

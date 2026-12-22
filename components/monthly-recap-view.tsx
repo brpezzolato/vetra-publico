@@ -21,7 +21,7 @@ import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { saoDate } from '@/lib/expense-insights';
-import { spentByDayOf, type AllowanceDay } from '@/lib/daily-allowance';
+import { spentForAllowances, type AllowanceDay } from '@/lib/daily-allowance';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import {
   monthlyRecap,
@@ -248,10 +248,13 @@ const CATEGORY_PREVIEW = 6;
 export function MonthlyRecapView({
   entries,
   allowances = [],
+  benefitAccounts,
 }: {
   entries: FinancialEntry[];
   /** Os valores do dia do "Hoje você pode" (`daily_allowances`). */
   allowances?: AllowanceDay[];
+  /** Contas de benefício: só pesam no dia em que contaram. */
+  benefitAccounts?: string[];
 }) {
   const today = saoDate(new Date()).slice(0, 7);
   const first = monthsWithEntries(entries).at(-1) ?? today;
@@ -268,14 +271,18 @@ export function MonthlyRecapView({
   // Dias no azul do mês: com o gasto dentro do valor do dia
   // (lib/daily-allowance.ts). Gasto do dia sem parcelas, como na home.
   const inTheBlue = useMemo(() => {
-    const spentByDay = spentByDayOf(entries);
+    const spentByDay = spentForAllowances(
+      entries,
+      allowances,
+      new Set(benefitAccounts),
+    );
     const days = allowances.filter((item) => item.day.startsWith(month));
     if (!days.length) return null;
     const blue = days.filter((item) =>
       new Decimal(spentByDay[item.day] ?? 0).lte(item.allowance),
     ).length;
     return { blue, total: days.length };
-  }, [allowances, entries, month]);
+  }, [allowances, benefitAccounts, entries, month]);
 
   const vaultData = useVaultData();
   const { rates, loading: vaultsLoading } = vaultData;

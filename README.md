@@ -26,8 +26,8 @@ Atalho para os passos 1 a 5: preencha `.env.vetrapublico` (o Git ignora) com
 `node --env-file=.env.vetrapublico scripts/setup-supabase.mjs`.
 
 1. **Supabase:** crie um projeto só para este app e rode
-   `supabase/migrations/0001_vetra.sql`, `0002_beneficios.sql` e
-   `0003_limpar_dados.sql`, nesta ordem, no SQL Editor.
+   `supabase/migrations/0001_vetra.sql`, `0002_beneficios.sql`,
+   `0003_limpar_dados.sql` e `0004_beneficio_no_valor_do_dia.sql`, nesta ordem, no SQL Editor.
 2. **Authentication → URL Configuration:** Site URL = o endereço público.
 3. **Authentication → Emails → SMTP:** ligue o SMTP próprio. Com Gmail:
    `smtp.gmail.com`, porta 465, o endereço como usuário e uma senha de app.
@@ -43,5 +43,6 @@ Atalho para os passos 1 a 5: preencha `.env.vetrapublico` (o Git ignora) com
 - `lib/banks.ts`: a lista dos 20 bancos; logos em `public/bancos`.
 - `lib/account-balance.ts`: saldo = saldo informado + o que entrou e saiu depois.
 - `lib/card-invoices.ts`: em que fatura cada compra cai.
+- `lib/benefit-cycle.ts`: valor do dia, previsão e ciclos dos benefícios.
 - `lib/finance.ts`: rendimento estimado dos cofrinhos pelo CDI.
 - `supabase/migrations`: tabelas, regras de acesso (RLS) e lembretes.

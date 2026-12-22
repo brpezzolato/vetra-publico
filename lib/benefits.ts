@@ -5,8 +5,9 @@ import type { PaymentCard } from './payment-cards';
  * próprio, que só paga aquilo. Mora em `payment_cards` com `benefit`
  * preenchido. Uma empresa pode ter vários: "Caju Refeição", "Caju Alimentação".
  *
- * O dinheiro é carimbado, então fica fora do "Ainda dá para gastar", do valor
- * do dia, do pagamento de fatura e das transferências. A compra conta em Gastos.
+ * O dinheiro é carimbado: não paga fatura nem entra em transferência. Conta no
+ * "Ainda dá para gastar" do mês e do dia, a não ser que a pessoa desmarque
+ * (`spending_room_exclusions`). A compra conta em Gastos; a recarga não é renda.
  */
 export const BENEFIT_TYPES = [
   { id: 'refeicao', name: 'Refeição' },

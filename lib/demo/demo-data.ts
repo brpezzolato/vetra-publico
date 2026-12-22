@@ -1,5 +1,6 @@
 import { dateFormat } from '@/lib/intl-cache';
 import { buildCreditCardInvoices } from '@/lib/card-invoices';
+import { RECHARGE_CATEGORY } from '@/lib/benefits';
 import type { CardCycle } from '@/lib/expense-insights';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import type { PaymentCard } from '@/lib/payment-cards';
@@ -246,6 +247,30 @@ export function demoTables(): Record<string, Row[]> {
       installment_total: null,
     });
   }
+
+  // Os vales: um depósito por mês e o que saiu deles neste ciclo.
+  for (const back of [38, 8])
+    for (const [account, amount] of [
+      ['Caju Refeição', 660],
+      ['TOP Transporte', 180],
+    ] as const)
+      entry(
+        addDays(today, -back),
+        '07:00',
+        'Recarga',
+        RECHARGE_CATEGORY,
+        account,
+        amount,
+        { entry_type: 'income', excluded_from_totals: true },
+      );
+  for (const [back, name, category, account, amount] of [
+    [7, 'Restaurante da Praça', 'Alimentação', 'Caju Refeição', 32.9],
+    [6, 'Metrô', 'Transporte', 'TOP Transporte', 10.8],
+    [5, 'Cantina Central', 'Alimentação', 'Caju Refeição', 28.5],
+    [3, 'Restaurante da Praça', 'Alimentação', 'Caju Refeição', 34.9],
+    [2, 'Metrô', 'Transporte', 'TOP Transporte', 10.8],
+  ] as const)
+    entry(addDays(today, -back), '12:20', name, category, account, amount);
 
   // O valor do dia de cada dia (o "Hoje você pode").
   const allowances: Row[] = [];

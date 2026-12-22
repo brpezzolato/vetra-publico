@@ -1,6 +1,8 @@
 import { pageUser } from '@/lib/supabase/page-user';
 import { redirect } from 'next/navigation';
 import { PeriodSummaryView } from '@/components/period-summary-view';
+import { isBenefit } from '@/lib/benefits';
+import { allRows } from '@/lib/supabase/all-rows';
 import { loadCardInvoiceInputs } from '@/lib/card-invoices-query';
 import type { AllowanceDay } from '@/lib/daily-allowance';
 import type { RecurringExpense } from '@/lib/expense-insights';
@@ -20,7 +22,9 @@ export default async function SummaryPage() {
       supabase.from('payment_cards').select('*').order('account'),
       // Os valores do dia do "Hoje você pode", para o termômetro e a
       // sequência no azul de cada dia.
-      supabase.from('daily_allowances').select('day, allowance'),
+      supabase
+        .from('daily_allowances')
+        .select('day, allowance, benefit_allowance'),
       // As faturas com o mesmo carregamento da tela de Faturas, para o
       // vencimento no calendário ter o mesmo valor que lá.
       loadCardInvoiceInputs(supabase),
@@ -30,8 +34,26 @@ export default async function SummaryPage() {
         .eq('active', true)
         .order('next_date'),
     ]);
+  // Recarga não é renda, então não vem com os lançamentos: só para o calendário.
+  const benefits = ((cards.data ?? []) as PaymentCard[]).filter(isBenefit);
+  const deposits = benefits.length
+    ? await allRows<FinancialEntry>((from, to) =>
+        supabase
+          .from('financial_entries')
+          .select('*')
+          .eq('entry_type', 'income')
+          .in(
+            'account',
+            benefits.map((card) => card.account),
+          )
+          .order('occurred_at')
+          .order('id')
+          .range(from, to),
+      ).catch(() => [])
+    : [];
   return (
     <PeriodSummaryView
+      benefitDeposits={deposits}
       entries={(entries.data ?? []) as FinancialEntry[]}
       cards={(cards.data ?? []) as PaymentCard[]}
       allowances={(allowances.data ?? []) as AllowanceDay[]}

@@ -9,7 +9,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import { AddBankDialog } from '@/components/bank-dialogs';
-import { BenefitRow, type BenefitBalance } from '@/components/benefit-row';
+import { BenefitRow } from '@/components/benefit-row';
 import { GroupedSection } from '@/components/grouped-list';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { BlueDaysCounter } from '@/components/streak-badge';
@@ -33,11 +33,15 @@ import {
   adjustAllowances,
   allowanceForToday,
   daysInTheBlue,
+  spentWithBenefits,
+  withBenefitsToday,
   type AllowanceDay,
 } from '@/lib/daily-allowance';
 import { subscriptionsForRoom } from '@/lib/safe-to-spend';
 import { barColour } from '@/lib/bank-colors';
 import type { BankId } from '@/lib/banks';
+import type { BenefitBalance } from '@/lib/benefit-cycle';
+import { saveRoomChoice, type Exclusion } from '@/lib/spending-room';
 import type { PaymentCard } from '@/lib/payment-cards';
 import { subscribeManualRefresh } from '@/lib/manual-refresh';
 import { cn } from '@/lib/utils';
@@ -62,13 +66,15 @@ type CardLimit = {
   available: number;
 };
 
-/** Saldo ou limite tirado da conta da barra. */
-type Exclusion = { kind: 'account' | 'card'; key: string };
+/** O benefício e o gasto por dia nele (yyyy-mm-dd → valor). */
+export type HomeBenefit = BenefitBalance & {
+  spentByDay: Record<string, string>;
+};
 
 /** O que o "Posso gastar hoje?" precisa além da barra (lib/safe-to-spend). */
 type Plan = {
   subscriptions: RecurringExpense[];
-  /** yyyy-mm-dd → gasto do dia. */
+  /** yyyy-mm-dd → gasto do dia, sem o que saiu de benefício. */
   spentByDay: Record<string, string>;
   /** Os valores do dia já guardados (`daily_allowances`). */
   allowances: AllowanceDay[];
@@ -77,8 +83,8 @@ type Plan = {
 export type Balances = {
   accounts: Account[];
   cards: CardLimit[];
-  /** Vales: saldo à parte, fora do "Ainda dá para gastar". */
-  benefits: BenefitBalance[];
+  /** Vales (lib/benefit-cycle.ts). */
+  benefits: HomeBenefit[];
   /** Quantos bancos e cartões existem, mesmo sem saldo nem limite. */
   registered: number;
   excluded: Exclusion[];
@@ -138,14 +144,21 @@ export function AccountBalances() {
    * Congela o valor de hoje no primeiro cálculo. Se outro aparelho já gravou,
    * o banco mantém o primeiro.
    */
-  async function freezeAllowance(day: string, allowance: string) {
+  async function freezeAllowance(
+    day: string,
+    allowance: string,
+    benefit_allowance: string,
+  ) {
     if (!balances?.plan) return;
     if (balances.plan.allowances.some((item) => item.day === day)) return;
     const next = {
       ...balances,
       plan: {
         ...balances.plan,
-        allowances: [...balances.plan.allowances, { day, allowance }],
+        allowances: [
+          ...balances.plan.allowances,
+          { day, allowance, benefit_allowance },
+        ],
       },
     };
     lastBalances = next;
@@ -155,23 +168,22 @@ export function AccountBalances() {
     await supabase
       .from('daily_allowances')
       .upsert(
-        { user_id: user.id, day, allowance },
+        { user_id: user.id, day, allowance, benefit_allowance },
         { onConflict: 'user_id,day', ignoreDuplicates: true },
       );
   }
 
-  /** Grava os valores que a janela de 3 dias úteis baixou (lib/daily-allowance.ts). */
+  /** Grava os valores que mudaram: a janela de 3 dias úteis e a parte dos
+   * benefícios no valor de hoje (lib/daily-allowance.ts). */
   async function saveAdjusted(changed: AllowanceDay[]) {
     if (!balances?.plan || !changed.length) return;
-    const lowered = new Map(changed.map((item) => [item.day, item.allowance]));
+    const updated = new Map(changed.map((item) => [item.day, item]));
     const next = {
       ...balances,
       plan: {
         ...balances.plan,
-        allowances: balances.plan.allowances.map((item) =>
-          lowered.has(item.day)
-            ? { day: item.day, allowance: lowered.get(item.day)! }
-            : item,
+        allowances: balances.plan.allowances.map(
+          (item) => updated.get(item.day) ?? item,
         ),
       },
     };
@@ -184,7 +196,10 @@ export function AccountBalances() {
       changed.map((item) =>
         supabase
           .from('daily_allowances')
-          .update({ allowance: item.allowance })
+          .update({
+            allowance: item.allowance,
+            benefit_allowance: item.benefit_allowance ?? 0,
+          })
           .eq('user_id', user.id)
           .eq('day', item.day),
       ),
@@ -203,22 +218,7 @@ export function AccountBalances() {
     const next = { ...balances, excluded };
     lastBalances = next;
     setBalances(next);
-    const user = await sessionUser(supabase);
-    const { error } = !user
-      ? { error: new Error('sem sessão') }
-      : include
-        ? await supabase
-            .from('spending_room_exclusions')
-            .delete()
-            .eq('kind', item.kind)
-            .eq('key', item.key)
-        : await supabase
-            .from('spending_room_exclusions')
-            .upsert(
-              { user_id: user.id, kind: item.kind, key: item.key },
-              { onConflict: 'user_id,kind,key' },
-            );
-    if (error) {
+    if (!(await saveRoomChoice(supabase, item, include))) {
       lastBalances = previous;
       setBalances(previous);
     }
@@ -349,10 +349,13 @@ export function AccountBalances() {
       <SpendingRoom
         accounts={accounts}
         cards={balances?.cards ?? []}
+        benefits={balances?.benefits ?? []}
         excluded={balances?.excluded ?? []}
         plan={balances?.plan ?? null}
         onToggle={(item, include) => void toggle(item, include)}
-        onFreeze={(day, allowance) => void freezeAllowance(day, allowance)}
+        onFreeze={(day, allowance, benefits) =>
+          void freezeAllowance(day, allowance, benefits)
+        }
         onAdjust={(changed) => void saveAdjusted(changed)}
         pills={pills}
       />
@@ -363,7 +366,7 @@ export function AccountBalances() {
 }
 
 /** Os saldos de benefício na home; sem nenhum, o convite numa linha. */
-function HomeBenefits({ benefits }: { benefits: BenefitBalance[] }) {
+function HomeBenefits({ benefits }: { benefits: HomeBenefit[] }) {
   if (!benefits.length)
     return (
       <Link
@@ -431,14 +434,16 @@ export function subscriptionShortfall(balances: Balances, today: string) {
 }
 
 /**
- * Quanto ainda dá para gastar: saldo das contas + limite livre dos cartões.
+ * Quanto ainda dá para gastar: saldo das contas e dos benefícios + limite livre
+ * dos cartões.
  * A barra é saldo + limite total; a parte cheia é o que sobra, o vazio é o
  * limite usado. O que fica de fora é guardado em `spending_room_exclusions`
- * (conta ou cartão novo entra marcado).
+ * (conta, cartão ou benefício novo entra marcado).
  */
 function SpendingRoom({
   accounts,
   cards,
+  benefits,
   excluded,
   plan,
   onToggle,
@@ -448,10 +453,11 @@ function SpendingRoom({
 }: {
   accounts: Account[];
   cards: CardLimit[];
+  benefits: HomeBenefit[];
   excluded: Exclusion[];
   plan: Plan | null;
   onToggle: (item: Exclusion, include: boolean) => void;
-  onFreeze: (day: string, allowance: string) => void;
+  onFreeze: (day: string, allowance: string, benefits: string) => void;
   onAdjust: (changed: AllowanceDay[]) => void;
   /** Fileira de bancos, dentro do cartão. */
   pills: ReactNode;
@@ -463,11 +469,16 @@ function SpendingRoom({
     (account) => !out('account', account.key),
   );
   const chosenCards = cards.filter((card) => !out('card', card.key));
+  const chosenBenefits = benefits.filter(
+    (benefit) => !out('account', benefit.key),
+  );
   const sum = (values: number[]) =>
     values.reduce((total, value) => total.plus(value), new Decimal(0));
+  const benefitRoom = sum(chosenBenefits.map((benefit) => benefit.balance));
   const balance = sum(chosenAccounts.map((account) => account.balance));
   const free = sum(chosenCards.map((card) => card.available));
-  const room = balance.plus(free);
+  const bankRoom = balance.plus(free);
+  const room = bankRoom.plus(benefitRoom);
   // Um pedaço por item na cor do banco; limite livre num tom mais claro. O
   // nome aparece no hover e no toque (`limit`: o total do cartão).
   const allParts: {
@@ -482,6 +493,12 @@ function SpendingRoom({
       label: `Conta ${account.key}`,
       colour: barColour(account.bank, 'balance'),
       value: new Decimal(account.balance),
+    })),
+    ...chosenBenefits.map((benefit) => ({
+      id: `benefit-${benefit.key}`,
+      label: benefit.key,
+      colour: barColour(benefit.bank, 'balance'),
+      value: new Decimal(benefit.balance),
     })),
     ...chosenCards.map((card) => ({
       id: `card-${card.key}`,
@@ -507,13 +524,19 @@ function SpendingRoom({
   // Linha de baixo: só os grupos que estão na conta.
   const summary = [
     chosenAccounts.length ? { value: balance, label: 'Contas' } : null,
+    chosenBenefits.length ? { value: benefitRoom, label: 'Benefícios' } : null,
     chosenCards.length ? { value: free, label: 'Limite livre' } : null,
   ].filter((item) => item !== null);
   const nothing = !summary.length;
   // "Hoje você pode" (lib/daily-allowance.ts): valor do dia congelado,
   // termômetro do gasto e dias no azul.
   const todayKey = saoDate(new Date());
-  const spentToday = new Decimal(plan?.spentByDay[todayKey] ?? 0);
+  // Valor do dia = o das contas e limites (até o último dia útil do mês) + o de
+  // cada benefício marcado (até a véspera do depósito dele). Dividir o saldo do
+  // benefício pelos dias do mês daria um valor diferente do da tela dele.
+  const benefitPerDay = sum(
+    chosenBenefits.map((benefit) => benefit.today.allowance),
+  );
   // Assinatura em cartão fora da barra é paga pelo limite dele, não sai daqui.
   const roomSubscriptions = plan
     ? subscriptionsForRoom({
@@ -522,37 +545,62 @@ function SpendingRoom({
         outsideCards: cards.filter((card) => out('card', card.key)),
       })
     : [];
-  const computed = plan
+  const bankComputed = plan
     ? allowanceForToday({
         today: todayKey,
-        room,
-        spentToday,
+        room: bankRoom,
+        spentToday: plan.spentByDay[todayKey] ?? 0,
         subscriptions: roomSubscriptions,
       })
     : null;
+  const computed = bankComputed && {
+    ...bankComputed,
+    perDay: new Decimal(bankComputed.perDay).plus(benefitPerDay).toFixed(2),
+  };
+  // O valor de hoje está congelado, menos a parte dos benefícios.
+  const live = withBenefitsToday(
+    plan?.allowances ?? [],
+    todayKey,
+    benefitPerDay,
+  );
   // Últimos 3 dias úteis recalculados com compras atrasadas, só para baixo.
-  const { adjusted, changed } = plan
+  const { adjusted, changed: lowered } = plan
     ? adjustAllowances({
         today: todayKey,
-        room,
-        allowances: plan.allowances,
+        room: bankRoom,
+        allowances: live.allowances,
         spentByDay: plan.spentByDay,
         subscriptions: roomSubscriptions,
       })
     : { adjusted: [] as AllowanceDay[], changed: [] as AllowanceDay[] };
-  const changedKey = changed
-    .map((item) => `${item.day}:${item.allowance}`)
+  const changedKey = [
+    // Se hoje mudou pelos dois motivos, vale o ajuste, que já parte do outro.
+    ...live.changed.filter(
+      (item) => !lowered.some((other) => other.day === item.day),
+    ),
+    ...lowered,
+  ]
+    .map(
+      (item) => `${item.day}:${item.allowance}:${item.benefit_allowance ?? 0}`,
+    )
     .join('|');
   useEffect(() => {
     if (!changedKey || nothing) return;
     // Refeito a partir da chave: `changed` muda de referência a cada render.
     onAdjust(
       changedKey.split('|').map((item) => {
-        const [day, allowance] = item.split(':');
-        return { day, allowance };
+        const [day, allowance, benefit_allowance] = item.split(':');
+        return { day, allowance, benefit_allowance };
       }),
     );
   }, [changedKey, nothing, onAdjust]);
+  const spentByDay = spentWithBenefits({
+    spentByDay: plan?.spentByDay ?? {},
+    benefitSpent: chosenBenefits.map((benefit) => benefit.spentByDay),
+    allowances: adjusted,
+    liveDay: todayKey,
+  });
+  const spentToday = spentByDay[todayKey] ?? new Decimal(0);
   const stored = adjusted.find((item) => item.day === todayKey);
   const allowance = stored
     ? new Decimal(stored.allowance)
@@ -585,14 +633,16 @@ function SpendingRoom({
           : allowance
             ? [...adjusted, { day: todayKey, allowance: allowance.toFixed(2) }]
             : adjusted,
-        spentByDay: plan.spentByDay,
+        spentByDay,
       })
     : { total: 0, provisional: false };
   // Primeira vez no dia: guarda o valor de hoje.
   const freezeValue = !stored && computed ? computed.perDay : null;
+  const freezeBenefits = benefitPerDay.toFixed(2);
   useEffect(() => {
-    if (freezeValue && !nothing) onFreeze(todayKey, freezeValue);
-  }, [freezeValue, nothing, onFreeze, todayKey]);
+    if (freezeValue && !nothing)
+      onFreeze(todayKey, freezeValue, freezeBenefits);
+  }, [freezeValue, freezeBenefits, nothing, onFreeze, todayKey]);
   const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
   const configButton = (
     <Button
@@ -752,7 +802,7 @@ function SpendingRoom({
             <DialogTitle>O que entra na conta</DialogTitle>
             <DialogDescription>
               Marque os saldos e os limites que contam em “Ainda dá para
-              gastar”. Conta ou cartão novo entra marcado.
+              gastar”. Conta, benefício ou cartão novo entra marcado.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-5">
@@ -788,6 +838,45 @@ function SpendingRoom({
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           <Private>{money(account.balance)}</Private>
+                        </span>
+                      </label>
+                    </div>
+                  );
+                })}
+              </fieldset>
+            )}
+            {benefits.length > 0 && (
+              <fieldset className="grid gap-1">
+                <legend className="mb-2 text-xs font-medium uppercase tracking-[.1em] text-muted-foreground">
+                  Benefícios
+                </legend>
+                {benefits.map((benefit, index) => {
+                  const id = `room-benefit-${index}`;
+                  return (
+                    <div
+                      key={benefit.key}
+                      className="flex items-center gap-3 rounded-xl px-1 py-2"
+                    >
+                      <Checkbox
+                        id={id}
+                        checked={!out('account', benefit.key)}
+                        onCheckedChange={(checked) =>
+                          onToggle(
+                            { kind: 'account', key: benefit.key },
+                            checked,
+                          )
+                        }
+                      />
+                      <label
+                        htmlFor={id}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 text-sm"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <PaymentCardIcon bankId={benefit.bank} size="xs" />
+                          <span className="truncate">{benefit.key}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-muted-foreground">
+                          <Private>{money(benefit.balance)}</Private>
                         </span>
                       </label>
                     </div>

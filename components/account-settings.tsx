@@ -121,7 +121,7 @@ export function AccountSettings() {
         <GroupedRow
           icon={<RowIcon icon={KeyRound} />}
           title={action('Trocar a senha', () =>
-            window.location.assign('/auth/nova-senha?conta=1'),
+            window.location.assign('/auth/nova-senha'),
           )}
           subtitle="Com um código enviado por e-mail"
         />

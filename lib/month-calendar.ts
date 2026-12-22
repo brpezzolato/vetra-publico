@@ -18,10 +18,20 @@ import {
 import type { FinancialEntry } from './financial-tracker';
 import type { CustomCalendarItem } from './calendar-settings';
 import type { PaymentCard } from './payment-cards';
+import { bankName } from './banks';
+import {
+  activeChoice,
+  benefitGroup,
+  depositDays,
+  expectedDeposit,
+  isDeposit,
+  type DepositChoices,
+} from './benefit-cycle';
 
 /**
  * Calendário do mês: vencimentos de fatura (a paga sai e fica só o dia do
- * pagamento), cobranças de assinatura, salário e adiantamento (pela `IncomeSchedule`), feriados e
+ * pagamento), cobranças de assinatura, depósitos
+ * de benefício (feitos e o próximo), salário e adiantamento (pela `IncomeSchedule`), feriados e
  * lembretes próprios (lib/calendar-settings.ts). Tipo escondido não entra.
  * "Dia pesado" = quanto sai do bolso no dia. Assinatura no cartão aparece mas
  * não pesa (já está na fatura); só pesa a paga fora do cartão.
@@ -31,6 +41,7 @@ export type CalendarEventKind =
   | 'invoice'
   | 'payment'
   | 'subscription'
+  | 'benefit'
   | 'salary'
   | 'advance'
   | 'holiday'
@@ -160,6 +171,7 @@ export function monthCalendar({
   income = DEFAULT_INCOME_SCHEDULE,
   custom = [],
   hidden = [],
+  benefits,
 }: {
   month: string;
   today: string;
@@ -179,6 +191,12 @@ export function monthCalendar({
   custom?: CustomCalendarItem[];
   /** Tipos escondidos (`invoice`, `custom:<id>`…): não aparecem nem pesam. */
   hidden?: string[];
+  /** Benefícios, as recargas deles e as datas escolhidas à mão. */
+  benefits?: {
+    cards: PaymentCard[];
+    deposits: FinancialEntry[];
+    choices?: DepositChoices | null;
+  };
 }): MonthCalendar {
   const events: CalendarEvent[] = [];
 
@@ -264,6 +282,51 @@ export function monthCalendar({
         settled: false,
         estimated: false,
         note: onCard ? `No ${item.account}: já conta na fatura` : item.account,
+      });
+  }
+
+  for (const group of new Set(benefits?.cards.map(benefitGroup))) {
+    const family = benefits!.cards.filter(
+      (card) => benefitGroup(card) === group,
+    );
+    const names = new Set(family.map((card) => card.account));
+    const deposits = benefits!.deposits.filter(
+      (entry) => names.has(entry.account) && isDeposit(entry),
+    );
+    const title = `Depósito ${
+      family[0].bank_id === 'other'
+        ? family[0].account
+        : bankName(family[0].bank_id)
+    }`;
+    const days = depositDays(deposits, today);
+    for (const day of days)
+      if (day.slice(0, 7) === month)
+        events.push({
+          kind: 'benefit',
+          day,
+          title,
+          amount: deposits
+            .filter((entry) => saoDate(entry.occurred_at) === day)
+            .reduce((sum, entry) => sum.plus(entry.amount), new Decimal(0))
+            .toFixed(2),
+          weighs: false,
+          settled: true,
+          estimated: false,
+        });
+    const choice = activeChoice(days, today, benefits!.choices?.[group]);
+    const next = choice ?? expectedDeposit(days, today);
+    if (next?.slice(0, 7) === month)
+      events.push({
+        kind: 'benefit',
+        day: next,
+        title,
+        amount: null,
+        weighs: false,
+        settled: false,
+        estimated: true,
+        note: choice
+          ? 'Data escolhida por você'
+          : 'Previsto pelo intervalo de costume',
       });
   }
 

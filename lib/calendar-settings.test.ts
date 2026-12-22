@@ -18,6 +18,7 @@ describe('personalização do calendário', () => {
       'invoice',
       'payment',
       'subscription',
+      'benefit',
       'salary',
       'advance',
       'holiday',
