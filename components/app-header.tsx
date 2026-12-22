@@ -38,6 +38,7 @@ import { createClient } from '@/lib/supabase/client';
 import { NotificationCenter } from '@/components/notification-center';
 import { VetraMark } from '@/components/vetra-mark';
 import { updateApp } from '@/lib/app-update';
+import { switchTheme, themeOrigin } from '@/lib/theme-transition';
 import { useInstalledApp } from '@/lib/installed-app';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PrivacyModeToggle } from '@/components/privacy-mode-toggle';
@@ -171,11 +172,14 @@ export function AppHeader({
       </div>
     </div>
   );
-  const theme = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle('dark', next);
-    document.documentElement.style.colorScheme = next ? 'dark' : 'light';
+  const theme = (event: React.MouseEvent<HTMLElement>) => {
+    switchTheme(themeOrigin(event), () => {
+      const root = document.documentElement;
+      const next = !root.classList.contains('dark');
+      setDark(next);
+      root.classList.toggle('dark', next);
+      root.style.colorScheme = next ? 'dark' : 'light';
+    });
   };
   const logout = async () => {
     if (onSignOut) {

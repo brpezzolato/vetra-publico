@@ -1,34 +1,40 @@
 'use client';
 
-import { LogOut, Trash2 } from 'lucide-react';
+import { Eraser, KeyRound, LogOut, Trash2, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { AccountNameDialog } from '@/components/account-name-dialog';
+import { ConfirmEmailDialog } from '@/components/confirm-email-dialog';
 import { GroupedRow, GroupedSection, RowIcon } from '@/components/grouped-list';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 
-/** Configurações → Sua conta: sair e excluir a conta com todos os dados. */
+/** O que o aparelho guarda do que a pessoa digitou. */
+function forgetLocalData() {
+  try {
+    localStorage.removeItem('vetra:dashboard-cache');
+    localStorage.removeItem('vetra:monthly-budget');
+    sessionStorage.removeItem('vetra:bank-menu-cache');
+  } catch {}
+}
+
+/** Configurações → Sua conta: nome, senha, sair, limpar os dados e excluir. */
 export function AccountSettings() {
   const client = useMemo(() => createClient(), []);
   const [email, setEmail] = useState('');
-  const [typed, setTyped] = useState('');
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState('');
+  const [open, setOpen] = useState<'name' | 'clear' | 'remove' | null>(null);
+  const [cleared, setCleared] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let alive = true;
     void client.auth.getSession().then(({ data }) => {
-      if (alive) setEmail(data.session?.user.email ?? '');
+      if (!alive) return;
+      const user = data.session?.user;
+      const saved: unknown =
+        user?.user_metadata?.full_name ?? user?.user_metadata?.name;
+      setEmail(user?.email ?? '');
+      setName(typeof saved === 'string' ? saved.trim() : '');
     });
     return () => {
       alive = false;
@@ -42,60 +48,105 @@ export function AccountSettings() {
     window.location.replace('/auth');
   }
 
-  async function remove() {
-    if (busy) return;
-    setBusy(true);
-    setError('');
+  async function clear() {
+    const { error: failure } = await client.rpc('clear_my_data');
+    if (failure)
+      return /desbloqueie/i.test(failure.message)
+        ? 'Desbloqueie o Vetra e tente de novo. Nada foi apagado.'
+        : 'Não foi possível limpar os dados. Confira a internet e tente de novo.';
+    forgetLocalData();
+    setOpen(null);
+    setCleared(true);
+    return '';
+  }
+
+  async function remove(typed: string) {
     try {
       const response = await fetch('/api/account', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: typed.trim() }),
+        body: JSON.stringify({ email: typed }),
       });
       if (!response.ok) {
         const body = (await response.json().catch(() => ({}))) as {
           error?: string;
         };
-        throw new Error(body.error ?? 'Não foi possível excluir a conta.');
+        return body.error ?? 'Não foi possível excluir a conta.';
       }
-      try {
-        localStorage.clear();
-        sessionStorage.clear();
-      } catch {}
-      window.location.replace('/auth');
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Não foi possível excluir a conta.',
-      );
-      setBusy(false);
+    } catch {
+      return 'Sem conexão. Confira a internet e tente de novo.';
     }
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+    } catch {}
+    window.location.replace('/auth');
+    return '';
   }
 
-  const matches =
-    email !== '' && typed.trim().toLowerCase() === email.toLowerCase();
+  const action = (label: string, run: () => void, className?: string) => (
+    <button
+      type="button"
+      onClick={() => {
+        setError('');
+        run();
+      }}
+      className={cn(
+        "block w-full text-left after:absolute after:inset-0 after:content-['']",
+        className,
+      )}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div>
-      {error && !open && (
+      {error && (
         <p role="alert" className="mb-4 text-sm text-destructive">
           {error}
         </p>
       )}
+      {cleared && (
+        <output className="mb-4 block text-sm text-muted-foreground">
+          Os seus dados foram apagados. A conta continua ativa.
+        </output>
+      )}
+      <GroupedSection title="Perfil">
+        <GroupedRow
+          icon={<RowIcon icon={UserRound} />}
+          title={action('Nome', () => setOpen('name'))}
+          subtitle={name || 'Como você quer ser chamado'}
+        />
+        <GroupedRow
+          icon={<RowIcon icon={KeyRound} />}
+          title={action('Trocar a senha', () =>
+            window.location.assign('/auth/nova-senha?conta=1'),
+          )}
+          subtitle="Com um código enviado por e-mail"
+        />
+      </GroupedSection>
       <GroupedSection title="Você entrou como">
         <GroupedRow
           icon={<RowIcon icon={LogOut} />}
-          title={
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className="block w-full text-left after:absolute after:inset-0 after:content-['']"
-            >
-              Sair
-            </button>
-          }
+          title={action('Sair', () => void signOut())}
           subtitle={email || undefined}
+        />
+      </GroupedSection>
+      <GroupedSection
+        title="Limpar dados"
+        footer="Apaga tudo o que você lançou e as suas preferências, para começar do zero. O seu nome, o login e o bloqueio continuam."
+      >
+        <GroupedRow
+          icon={<RowIcon icon={Eraser} />}
+          title={action(
+            'Limpar meus dados',
+            () => {
+              setCleared(false);
+              setOpen('clear');
+            },
+            'text-destructive',
+          )}
         />
       </GroupedSection>
       <GroupedSection
@@ -104,60 +155,45 @@ export function AccountSettings() {
       >
         <GroupedRow
           icon={<RowIcon icon={Trash2} />}
-          title={
-            <button
-              type="button"
-              onClick={() => {
-                setTyped('');
-                setError('');
-                setOpen(true);
-              }}
-              className="block w-full text-left text-destructive after:absolute after:inset-0 after:content-['']"
-            >
-              Excluir minha conta
-            </button>
-          }
+          title={action(
+            'Excluir minha conta',
+            () => setOpen('remove'),
+            'text-destructive',
+          )}
         />
       </GroupedSection>
-      <AlertDialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Excluir a sua conta?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Bancos, gastos, faturas, assinaturas e cofrinhos são apagados para
-              sempre. Para confirmar, digite o e-mail da conta: {email}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Input
-            type="email"
-            aria-label="E-mail da conta"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            className="h-11"
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-          />
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              variant="glass-destructive"
-              disabled={busy || !matches}
-              onClick={(event) => {
-                event.preventDefault();
-                void remove();
-              }}
-            >
-              {busy ? 'Excluindo…' : 'Excluir para sempre'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {open === 'name' && (
+        <AccountNameDialog
+          name={name}
+          onClose={() => setOpen(null)}
+          onSaved={(saved) => {
+            setName(saved);
+            setOpen(null);
+          }}
+        />
+      )}
+      {open === 'clear' && (
+        <ConfirmEmailDialog
+          email={email}
+          title="Limpar os seus dados?"
+          description="Bancos, gastos, faturas, assinaturas, benefícios, cofrinhos e preferências são apagados para sempre. A conta continua."
+          action="Limpar tudo"
+          busyLabel="Limpando…"
+          onConfirm={clear}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open === 'remove' && (
+        <ConfirmEmailDialog
+          email={email}
+          title="Excluir a sua conta?"
+          description="O cadastro, bancos, gastos, faturas, assinaturas e cofrinhos são apagados para sempre."
+          action="Excluir para sempre"
+          busyLabel="Excluindo…"
+          onConfirm={remove}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </div>
   );
 }

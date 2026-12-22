@@ -403,7 +403,11 @@ const RPC: Record<string, unknown> = {
 export function demoClient(): SupabaseClient {
   const client = {
     from: (table: string) => new DemoQuery(table),
-    rpc: async (name: string) => ({ data: RPC[name] ?? null, error: null }),
+    rpc: async (name: string) =>
+      // Os dados inventados não se apagam: melhor dizer que falhou.
+      name === 'clear_my_data'
+        ? { data: null, error: { message: 'demo' } }
+        : { data: RPC[name] ?? null, error: null },
     auth: {
       getUser: async () => ({ data: { user: DEMO_USER }, error: null }),
       getClaims: async () => ({
@@ -422,6 +426,14 @@ export function demoClient(): SupabaseClient {
         data: { subscription: { unsubscribe() {} } },
       }),
       signOut: async () => ({ error: null }),
+      updateUser: async ({ data }: { data?: { full_name?: string } }) => {
+        if (data?.full_name) DEMO_USER.user_metadata.full_name = data.full_name;
+        return { data: { user: DEMO_USER }, error: null };
+      },
+      resetPasswordForEmail: async () => ({
+        data: null,
+        error: { message: 'demo' },
+      }),
     },
     channel: () => {
       const channel = {

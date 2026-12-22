@@ -15,7 +15,11 @@ const FIELD = 'h-12 rounded-2xl px-4 text-base';
 
 export default function NewPasswordPage() {
   const client = useMemo(() => createClient(), []);
-  const [step, setStep] = useState<'email' | 'code' | 'password'>('email');
+  const [step, setStep] = useState<'email' | 'code' | 'password' | 'done'>(
+    'email',
+  );
+  // Veio de Configurações → Sua conta: e-mail fixo e código mesmo logado.
+  const [fromAccount, setFromAccount] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
@@ -24,8 +28,13 @@ export default function NewPasswordPage() {
   // Com sessão (recarregou depois do código), falta só a senha.
   useEffect(() => {
     let alive = true;
+    const account = new URLSearchParams(window.location.search).has('conta');
     void client.auth.getSession().then(({ data }) => {
-      if (alive && data.session) setStep('password');
+      if (!alive || !data.session) return;
+      if (account && data.session.user.email) {
+        setFromAccount(true);
+        setEmail(data.session.user.email);
+      } else setStep('password');
     });
     return () => {
       alive = false;
@@ -62,6 +71,11 @@ export default function NewPasswordPage() {
     } else {
       const { error } = await client.auth.updateUser({ password });
       if (!error) {
+        if (fromAccount) {
+          setBusy(false);
+          setStep('done');
+          return;
+        }
         window.location.replace('/');
         return;
       }
@@ -81,13 +95,23 @@ export default function NewPasswordPage() {
       <section className="w-full max-w-md rounded-[28px] border bg-card px-6 pt-6 pb-7">
         <VetraMark className="size-9" />
         <h1 className="mt-5 text-2xl font-semibold tracking-tight">
-          {step === 'password' ? 'Escolha a senha nova' : 'Recuperar a senha'}
+          {step === 'done'
+            ? 'Senha trocada'
+            : step === 'password'
+              ? 'Escolha a senha nova'
+              : fromAccount
+                ? 'Trocar a senha'
+                : 'Recuperar a senha'}
         </h1>
         {step !== 'code' && (
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            {step === 'email'
-              ? 'Informe o e-mail da conta para receber um código.'
-              : 'Pelo menos 8 caracteres.'}
+            {step === 'done'
+              ? 'Use a senha nova da próxima vez que entrar.'
+              : step === 'password'
+                ? 'Pelo menos 8 caracteres.'
+                : fromAccount
+                  ? 'Vamos enviar um código para o e-mail da sua conta.'
+                  : 'Informe o e-mail da conta para receber um código.'}
           </p>
         )}
         {step === 'code' ? (
@@ -97,10 +121,10 @@ export default function NewPasswordPage() {
               submitLabel="Continuar"
               onVerify={verify}
               onResend={send}
-              onBack={() => setStep('email')}
+              onBack={fromAccount ? undefined : () => setStep('email')}
             />
           </div>
-        ) : (
+        ) : step === 'done' ? null : (
           <form className="mt-5 grid gap-3.5" onSubmit={submit}>
             {step === 'email' && (
               <Input
@@ -111,6 +135,7 @@ export default function NewPasswordPage() {
                 spellCheck={false}
                 placeholder="voce@email.com"
                 required
+                readOnly={fromAccount}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 className={FIELD}
@@ -147,9 +172,23 @@ export default function NewPasswordPage() {
           </form>
         )}
         <p className="mt-4 flex justify-center text-sm text-muted-foreground">
-          <Link href="/auth" className="underline-offset-4 hover:underline">
-            Voltar para entrar
-          </Link>
+          {fromAccount ? (
+            // Recarrega de propósito: o código abriu outra sessão, e o
+            // bloqueio por biometria precisa ser conferido de novo.
+            <button
+              type="button"
+              onClick={() =>
+                window.location.assign('/configuracoes?secao=conta')
+              }
+              className="underline-offset-4 hover:underline"
+            >
+              Voltar para a conta
+            </button>
+          ) : (
+            <Link href="/auth" className="underline-offset-4 hover:underline">
+              Voltar para entrar
+            </Link>
+          )}
         </p>
       </section>
     </main>

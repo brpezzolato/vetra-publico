@@ -14,7 +14,10 @@ export default function PrivacyPage() {
           body: (
             <>
               <ul>
-                <li>O seu e-mail e a senha, que fica cifrada.</li>
+                <li>
+                  O seu e-mail, a senha, que fica cifrada, e o seu nome, se você
+                  informar.
+                </li>
                 <li>
                   O que você digita: bancos, saldos, limites, compras, entradas,
                   assinaturas, pagamentos e cofrinhos.
@@ -76,9 +79,9 @@ export default function PrivacyPage() {
           title: 'Por quanto tempo',
           body: (
             <p>
-              Enquanto a conta existir. Em Configurações, Sua conta, você exclui
-              tudo na hora. Cópias de segurança do provedor podem levar alguns
-              dias para expirar.
+              Enquanto a conta existir. Em Configurações, Sua conta, você limpa
+              o que lançou ou exclui a conta inteira, na hora. Cópias de
+              segurança do provedor podem levar alguns dias para expirar.
             </p>
           ),
         },

@@ -20,7 +20,8 @@ export function EmailCodeForm({
   submitLabel: string;
   onVerify: (code: string) => Promise<string>;
   onResend: () => Promise<string>;
-  onBack: () => void;
+  /** Sem ele, o e-mail é fixo e não há "Trocar e-mail". */
+  onBack?: () => void;
 }) {
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
@@ -99,13 +100,15 @@ export function EmailCodeForm({
         >
           {wait > 0 ? `Reenviar em ${wait}s` : 'Reenviar código'}
         </button>
-        <button
-          type="button"
-          onClick={onBack}
-          className="underline-offset-4 hover:underline"
-        >
-          Trocar e-mail
-        </button>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="underline-offset-4 hover:underline"
+          >
+            Trocar e-mail
+          </button>
+        )}
       </p>
     </form>
   );

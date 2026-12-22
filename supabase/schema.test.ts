@@ -39,6 +39,12 @@ beforeAll(async () => {
   );
   await db.exec(benefits);
   await db.exec(benefits);
+  const clear = readFileSync(
+    'supabase/migrations/0003_limpar_dados.sql',
+    'utf8',
+  );
+  await db.exec(clear);
+  await db.exec(clear);
   await as(ANA);
   await db.exec(`
     select save_card('Nubank', 'nubank', 1, 8, 5000);
@@ -203,6 +209,65 @@ describe('banco de dados', () => {
     expect(
       await rows(`select body from app_notifications where title = 'Netflix'`),
     ).toEqual([{ body: 'Cobra amanhã em Roxinho: R$ 44,90.' }]);
+  });
+
+  it('limpar os dados apaga tudo da pessoa, só dela, e mantém o login', async () => {
+    await as(null);
+    await expect(rows('select clear_my_data()')).rejects.toThrow(
+      /permission denied/,
+    );
+    // Travada, recusa em vez de fingir que apagou.
+    await db.exec('reset role');
+    await db.exec(
+      `insert into security_credentials(id, user_id, public_key) values ('k', '${ANA}', 'k')`,
+    );
+    await as(ANA);
+    await expect(rows('select clear_my_data()')).rejects.toThrow(/Desbloqueie/);
+    await db.exec('reset role');
+    await db.exec('delete from security_credentials');
+    // Desfeito no fim: o próximo teste precisa dos dados da Ana.
+    await db.exec('begin');
+    await as(BIA);
+    await db.exec(`select save_card('Itaú', 'itau', 1, 8, 1000);
+      insert into financial_entries(user_id, entry_type, amount, description, account, occurred_at)
+        values ('${BIA}', 'expense', 7, 'Feira', 'Itaú', now());`);
+    await as(ANA);
+    await db.exec(`
+      insert into user_preferences(key, value) values ('calendar', '{}');
+      insert into expense_reviews(user_id, pair_key) values ('${ANA}', 'par');
+      insert into merchant_rules(user_id, merchant, category) values ('${ANA}', 'feira', 'Mercado');`);
+    await rows('select clear_my_data()');
+    await db.exec('reset role');
+    // A lista vem do banco: tabela nova esquecida na função quebra aqui.
+    const source = (
+      await rows(
+        `select prosrc from pg_proc where oid = 'public.clear_my_data()'::regprocedure`,
+      )
+    )[0].prosrc as string;
+    const tables = (
+      await rows(
+        `select c.relname t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         join pg_attribute a on a.attrelid = c.oid and a.attname = 'user_id'
+         where n.nspname = 'public' and relkind = 'r' and relname not like 'security_%'`,
+      )
+    ).map((row) => row.t as string);
+    for (const table of tables) {
+      expect(source, table).toContain(`delete from ${table} where`);
+      expect(
+        await rows(`select 1 from ${table} where user_id = $1`, [ANA]),
+        table,
+      ).toEqual([]);
+    }
+    expect(
+      await rows('select 1 from auth.users where id = $1', [ANA]),
+    ).toHaveLength(1);
+    expect(
+      await rows('select 1 from financial_entries where user_id = $1', [BIA]),
+    ).toHaveLength(1);
+    expect(
+      await rows('select 1 from payment_cards where user_id = $1', [BIA]),
+    ).toHaveLength(1);
+    await db.exec('rollback');
   });
 
   it('apagar a conta apaga todos os dados dela', async () => {

@@ -8,6 +8,12 @@ export function firstName(user: {
   const fromProfile = [metadata.full_name, metadata.name].find(
     (value): value is string => typeof value === 'string' && !!value.trim(),
   );
+  // O nome que a pessoa escreveu vale como está, mesmo com hífen ou número.
+  if (fromProfile) {
+    const typed = fromProfile.trim().split(/\s+/)[0];
+    if (!/^\p{L}+$/u.test(typed))
+      return typed.charAt(0).toLocaleUpperCase('pt-BR') + typed.slice(1);
+  }
   const raw = fromProfile ?? user.email?.split('@')[0] ?? '';
   const first = raw.trim().split(/[\s._-]+/)[0] ?? '';
   if (!/^\p{L}+$/u.test(first)) return '';

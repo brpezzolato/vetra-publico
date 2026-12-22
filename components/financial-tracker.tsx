@@ -326,7 +326,7 @@ const SECTIONS: Section[] = [
     key: 'conta',
     group: 'conta',
     title: 'Sua conta',
-    hint: 'Sair ou excluir a conta',
+    hint: 'Nome, senha, dados e sair',
     description: 'O e-mail com que você entra e os seus dados.',
     icon: UserRound,
   },

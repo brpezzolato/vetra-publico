@@ -60,6 +60,17 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Troca de tema em círculo (lib/theme-transition.ts): sem o esmaecer padrão, e
+   as cores já trocadas dentro do círculo, sem transição própria. */
+[data-theme-change]::view-transition-old(root),
+[data-theme-change]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+[data-theme-change] * {
+  transition: none !important;
+}
+
 /* Afasta o cromo da Dynamic Island. O iOS às vezes informa safe-area zero ao
    restaurar o PWA, daí o mínimo fixo no celular instalado (abaixo). */
 .vetra-app-safe-header {

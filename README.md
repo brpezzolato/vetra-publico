@@ -26,8 +26,8 @@ Atalho para os passos 1 a 5: preencha `.env.vetrapublico` (o Git ignora) com
 `node --env-file=.env.vetrapublico scripts/setup-supabase.mjs`.
 
 1. **Supabase:** crie um projeto só para este app e rode
-   `supabase/migrations/0001_vetra.sql` e depois `0002_beneficios.sql` no SQL
-   Editor.
+   `supabase/migrations/0001_vetra.sql`, `0002_beneficios.sql` e
+   `0003_limpar_dados.sql`, nesta ordem, no SQL Editor.
 2. **Authentication → URL Configuration:** Site URL = o endereço público.
 3. **Authentication → Emails → SMTP:** ligue o SMTP próprio. Com Gmail:
    `smtp.gmail.com`, porta 465, o endereço como usuário e uma senha de app.
