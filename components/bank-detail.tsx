@@ -17,7 +17,7 @@ import { createClient } from '@/lib/supabase/client';
 import type { BankDetail, BankTransaction } from '@/lib/bank-detail';
 import { bankName, type BankId } from '@/lib/banks';
 import { subscribeManualRefresh } from '@/lib/manual-refresh';
-import { findPassThroughs, type PassThrough } from '@/lib/bank-flows';
+import { findPassThroughs } from '@/lib/bank-flows';
 import { money } from '@/lib/money';
 import {
   shortDay,
@@ -203,7 +203,7 @@ export function BankDetailScreen({
     };
   }, [key, load]);
 
-  // Repasses: entrada e saída de mesmo valor, próximas (lib/bank-flows.ts).
+  // Repasses: entrou e seguiu para outra conta própria (lib/bank-flows.ts).
   const passThroughs = useMemo(
     () =>
       detail
@@ -214,20 +214,13 @@ export function BankDetailScreen({
 
   const summary = useMemo(() => {
     if (!detail) return null;
-    // Entrada que só cobriu um pagamento vai para "movidos", exceto se a
-    // saída foi para outra conta do próprio usuário.
-    const covering = new Set(
-      passThroughs.pairs
-        .filter((pair) => pair.out.flow === 'external')
-        .map((pair) => pair.in.id),
-    );
     // Só movimento com terceiros; transferências internas à parte.
     let income = 0;
     let spent = 0;
     let moved = 0;
     const categories = new Map<string, number>();
     for (const transaction of detail.transactions) {
-      if (transaction.flow === 'internal' || covering.has(transaction.id)) {
+      if (transaction.flow === 'internal') {
         moved += Math.abs(transaction.amount);
         continue;
       }
@@ -249,7 +242,7 @@ export function BankDetailScreen({
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5),
     };
-  }, [detail, passThroughs]);
+  }, [detail]);
 
   const series = useMemo(() => (detail ? balanceSeries(detail) : []), [detail]);
 
@@ -266,10 +259,7 @@ export function BankDetailScreen({
             (filter === 'in'
               ? transaction.amount >= 0
               : transaction.amount < 0);
-    const showsPair = (pair: PassThrough) =>
-      filter === 'all' ||
-      filter === 'internal' ||
-      (filter === 'out' && pair.out.flow === 'external');
+    const showsPairs = filter === 'all' || filter === 'internal';
     const map = new Map<string, StatementItem[]>();
     const add = (day: string, item: StatementItem) => {
       const list = map.get(day);
@@ -282,7 +272,7 @@ export function BankDetailScreen({
     for (const transaction of detail.transactions) {
       const pair = pairOf.get(transaction.id);
       if (pair) {
-        if (showsPair(pair)) add(transaction.date, { pair });
+        if (showsPairs) add(transaction.date, { pair });
         continue;
       }
       if (passThroughs.ids.has(transaction.id)) continue;

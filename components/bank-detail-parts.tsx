@@ -158,7 +158,11 @@ export function TransactionRow({
         </span>
         <span className="block truncate text-xs text-muted-foreground">
           {internal
-            ? `Entre suas contas${transaction.kind === 'Cofrinho' ? ' · cofrinho' : ''}`
+            ? transaction.kind === 'Cofrinho'
+              ? incoming
+                ? 'Resgate do cofrinho'
+                : 'Guardado no cofrinho'
+              : 'Entre suas contas'
             : detail || (incoming ? 'Entrada' : 'Saída')}
         </span>
       </span>

@@ -1,10 +1,14 @@
 import { dateFormat } from '@/lib/intl-cache';
-import { fullAmount, isSplit, myShare } from './entry-share';
+import Decimal from 'decimal.js';
+import { countedAmount, fullAmount, isSplit, myShare } from './entry-share';
 import type { FinancialEntry } from './financial-tracker';
 
 /* Exportação da tela de Gastos: a lista que está na tela, com os filtros
-   aplicados, em CSV no formato do Excel brasileiro (";" entre colunas,
-   vírgula decimal, BOM para os acentos). */
+   aplicados. Aqui ficam o CSV, no formato do Excel brasileiro (";" entre
+   colunas, vírgula decimal, BOM para os acentos), e o resumo que a planilha
+   (expense-export-xlsx.ts) e o PDF (expense-export-pdf.ts) usam. */
+
+export type ExportFormat = 'pdf' | 'xlsx' | 'csv';
 
 const zone = 'America/Sao_Paulo';
 
@@ -31,7 +35,7 @@ function cell(value: string) {
   return /[;"\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
-function situation(entry: FinancialEntry, cancelled: Set<string>) {
+export function situation(entry: FinancialEntry, cancelled: Set<string>) {
   const tags: string[] = [];
   if (entry.installment_total && entry.installment_total > 1)
     tags.push(
@@ -79,8 +83,138 @@ export function expensesCsv(
   return `﻿${[EXPORT_HEADER.join(';'), ...rows].join('\r\n')}\r\n`;
 }
 
+export type ExportGroup = { label: string; total: Decimal; share: number };
+
+export type ExportReport = {
+  rows: {
+    /** AAAA-MM-DD e HH:MM em São Paulo. */
+    day: string;
+    time: string;
+    /** AAAA-MM do gasto: a parcela vale pelo mês da fatura, como na tela. */
+    month: string;
+    description: string;
+    category: string;
+    account: string;
+    amount: Decimal;
+    share: Decimal;
+    /** Quanto pesa no total: zero se fora das contas. */
+    counted: Decimal;
+    situation: string;
+    notes: string;
+  }[];
+  /** O que soma nas contas; na lista só de "fora das contas", a soma dela. */
+  total: Decimal;
+  totalLabel: string;
+  /** Fora das contas no meio de uma lista que soma (valor cheio, como na tela). */
+  hidden: Decimal;
+  /** Do maior ao menor. */
+  byCategory: ExportGroup[];
+  byAccount: ExportGroup[];
+  /** Do mais novo ao mais antigo. */
+  byMonth: ExportGroup[];
+  /** Filtros em texto, prontos para o subtítulo. */
+  filters: string;
+  createdAt: string;
+};
+
+const dayISO = dateFormat('en-CA', {
+  timeZone: zone,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const monthBR = dateFormat('pt-BR', {
+  timeZone: 'UTC',
+  month: 'long',
+  year: 'numeric',
+});
+
+/** "Dezembro de 2026", de "2026-12". */
+export function monthTitle(month: string) {
+  const name = monthBR.format(new Date(`${month}-15T12:00:00Z`));
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Linhas, totais e grupos do arquivo. A soma é a mesma da tela. */
+export function exportReport(
+  entries: FinancialEntry[],
+  {
+    cancelled = new Set<string>(),
+    monthOf,
+    filters = [],
+    now = new Date(),
+  }: {
+    cancelled?: Set<string>;
+    monthOf?: (entry: FinancialEntry) => string;
+    filters?: string[];
+    now?: Date;
+  } = {},
+): ExportReport {
+  const zero = new Decimal(0);
+  // Lista só de "fora das contas": somar zero não diria nada.
+  const onlyHidden =
+    entries.length > 0 && entries.every((entry) => entry.excluded_from_totals);
+  const rows = entries.map((entry) => {
+    const when = new Date(entry.occurred_at);
+    const day = dayISO.format(when);
+    return {
+      day,
+      time: timeBR.format(when),
+      month: monthOf?.(entry) ?? day.slice(0, 7),
+      description: entry.description,
+      category: entry.category,
+      account: entry.account,
+      amount: fullAmount(entry),
+      share: myShare(entry),
+      counted: onlyHidden ? fullAmount(entry) : countedAmount(entry),
+      situation: situation(entry, cancelled),
+      notes: entry.notes?.trim() ?? '',
+    };
+  });
+  const total = rows.reduce((sum, row) => sum.plus(row.counted), zero);
+  const group = (keyOf: (row: (typeof rows)[number]) => string) => {
+    const totals = new Map<string, Decimal>();
+    for (const row of rows)
+      if (!row.counted.isZero())
+        totals.set(
+          keyOf(row),
+          (totals.get(keyOf(row)) ?? zero).plus(row.counted),
+        );
+    return [...totals].map(([label, value]) => ({
+      label,
+      total: value,
+      share: total.gt(0) ? value.div(total).toNumber() : 0,
+    }));
+  };
+  const largest = (a: ExportGroup, b: ExportGroup) =>
+    b.total.comparedTo(a.total);
+  return {
+    rows,
+    total,
+    totalLabel: onlyHidden ? 'Total fora das contas' : 'Total',
+    hidden: onlyHidden
+      ? zero
+      : entries.reduce(
+          (sum, entry) =>
+            entry.excluded_from_totals ? sum.plus(fullAmount(entry)) : sum,
+          zero,
+        ),
+    byCategory: group((row) => row.category).sort(largest),
+    byAccount: group((row) => row.account).sort(largest),
+    byMonth: group((row) => row.month)
+      .sort((a, b) => b.label.localeCompare(a.label))
+      .map((item) => ({ ...item, label: monthTitle(item.label) })),
+    filters: filters.filter(Boolean).join(' · ') || 'Todos os gastos',
+    createdAt: `${dateBR.format(now)} às ${timeBR.format(now)}`,
+  };
+}
+
 /** Nome do arquivo: data de hoje e os filtros, sem acento nem espaço. */
-export function exportFileName(today: string, filters: string[]) {
+export function exportFileName(
+  today: string,
+  filters: string[],
+  format: ExportFormat = 'csv',
+) {
   const slug = filters
     .filter(Boolean)
     .map((part) =>
@@ -93,7 +227,7 @@ export function exportFileName(today: string, filters: string[]) {
     )
     .filter(Boolean)
     .join('-');
-  return `vetra-gastos-${today}${slug ? `-${slug}` : ''}.csv`;
+  return `vetra-gastos-${today}${slug ? `-${slug}` : ''}.${format}`;
 }
 
 /* Filtros de período da tela de Gastos: servem para a lista e, por ela, para
@@ -177,4 +311,17 @@ export function periodLabel(period: Period, range: DayRange) {
   return [range.from && `de ${range.from}`, range.to && `ate ${range.to}`]
     .filter(Boolean)
     .join(' ');
+}
+
+/** Período para o subtítulo do arquivo: "De 01/12/2026 até 15/12/2026". */
+export function periodText(period: Period, range: DayRange) {
+  if (period !== 'custom') return periodLabel(period, range);
+  const br = (day: string) => day.split('-').reverse().join('/');
+  const text = [
+    range.from && `de ${br(range.from)}`,
+    range.to && `até ${br(range.to)}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

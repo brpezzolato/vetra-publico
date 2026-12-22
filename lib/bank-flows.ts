@@ -1,8 +1,10 @@
 import type { BankTransaction } from './bank-detail';
 
-/* Repasses: entrada e saída de mesmo valor, próximas, são dinheiro que só
-   passou pela conta. Regra: mesmo valor ao centavo, sinais opostos, até 12 h,
-   cada transação em um par, o mais próximo primeiro. */
+/* Repasses: dinheiro que entrou e seguiu para outra conta do próprio usuário.
+   Regra: a saída é interna, mesmo valor ao centavo, sinais opostos, até 12 h,
+   cada transação em um par, o mais próximo primeiro. Saída para terceiros
+   nunca é repasse: tirar do cofrinho e mandar um Pix para alguém são um
+   resgate e um Pix feito. */
 
 const WINDOW_MS = 12 * 60 * 60 * 1000;
 
@@ -20,7 +22,9 @@ export function findPassThroughs(transactions: BankTransaction[]) {
 
   // Candidatos do mais próximo ao mais distante, aceitos gulosamente.
   const credits = transactions.filter((t) => t.amount > 0);
-  const debits = transactions.filter((t) => t.amount < 0);
+  const debits = transactions.filter(
+    (t) => t.amount < 0 && t.flow === 'internal',
+  );
   const candidates: {
     in: BankTransaction;
     out: BankTransaction;

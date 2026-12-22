@@ -16,10 +16,13 @@ import {
   CreditCard,
   Download,
   EyeOff,
+  FileSpreadsheet,
+  FileText,
   Layers,
   List,
   Plus,
   Search,
+  Table2,
   Users,
   X,
   type LucideIcon,
@@ -57,17 +60,26 @@ import { EntryDetails } from '@/components/entry-details';
 import { ExpenseAssistant } from '@/components/expense-assistant';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { PillSwitch } from '@/components/pill-switch';
 import { money } from '@/lib/money';
 import {
   expensesCsv,
   exportFileName,
+  exportReport,
   inDayRange,
   inMonthRange,
   periodLabel,
   periodRange,
+  periodText,
   PERIODS,
+  type ExportFormat,
   type Period,
 } from '@/lib/expense-export';
 import { DateInput } from '@/components/date-input';
@@ -143,6 +155,44 @@ const STATUSES: { value: Status; label: string; icon: LucideIcon }[] = [
   { value: 'excluded', label: 'Fora das contas', icon: EyeOff },
 ];
 
+const EXPORTS: {
+  format: ExportFormat;
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+}[] = [
+  {
+    format: 'pdf',
+    label: 'PDF',
+    hint: 'Para ler, imprimir ou enviar',
+    icon: FileText,
+  },
+  {
+    format: 'xlsx',
+    label: 'Planilha',
+    hint: 'Excel, Numbers ou Google Planilhas',
+    icon: FileSpreadsheet,
+  },
+  {
+    format: 'csv',
+    label: 'CSV',
+    hint: 'Só os dados, para outro programa',
+    icon: Table2,
+  },
+];
+
+const MIME: Record<ExportFormat, string> = {
+  pdf: 'application/pdf',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv;charset=utf-8',
+};
+
+// PDF e planilha só baixam quando o menu abre: não pesam na tela. E já ficam
+// prontos para o toque, porque o iPhone só abre a folha de compartilhar logo
+// depois dele.
+const loadPdf = () => import('@/lib/expense-export-pdf');
+const loadXlsx = () => import('@/lib/expense-export-xlsx');
+
 export function ExpenseLedger({
   userId,
   initialEntries,
@@ -173,6 +223,7 @@ export function ExpenseLedger({
   const listStatus = useDeferredValue(status);
   // `null` = todos os meios de pagamento.
   const [method, setMethod] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [query, setQuery] = useState('');
   // Período e categoria: recortam a lista e, com ela, a exportação.
   const [period, setPeriod] = useState<Period>('all');
@@ -406,20 +457,48 @@ export function ExpenseLedger({
   // O arquivo leva só o que foi lançado: a prevista não é gasto ainda.
   const exported = visible.filter((entry) => !entry.projected);
 
+  async function exportContent(format: ExportFormat, filters: string[]) {
+    if (format === 'csv') return expensesCsv(exported, cancelled);
+    const report = exportReport(exported, {
+      cancelled,
+      monthOf: entryMonth,
+      filters,
+    });
+    return format === 'pdf'
+      ? (await loadPdf()).expensesPdf(report)
+      : (await loadXlsx()).expensesXlsx(report);
+  }
+
   // Exporta a lista da tela (situação, meio, período, categoria e busca).
-  async function exportVisible() {
-    const name = exportFileName(saoDate(new Date()), [
+  async function exportVisible(format: ExportFormat) {
+    const base = [
       listStatus === 'all'
         ? ''
         : (STATUSES.find((option) => option.value === listStatus)?.label ?? ''),
       activeMethod ?? '',
       activeCategory ?? '',
-      periodLabel(period, range),
-      needle,
-    ]);
-    const file = new File([expensesCsv(exported, cancelled)], name, {
-      type: 'text/csv;charset=utf-8',
-    });
+    ];
+    const name = exportFileName(
+      saoDate(new Date()),
+      [...base, periodLabel(period, range), needle],
+      format,
+    );
+    setExporting(true);
+    setError('');
+    let file: File;
+    try {
+      const content = await exportContent(format, [
+        periodText(period, range),
+        ...base,
+        needle ? `Busca: ${query.trim()}` : '',
+      ]);
+      file = new File([content], name, { type: MIME[format] });
+    } catch {
+      setError('Não foi possível gerar o arquivo. Tente de novo.');
+      return;
+    } finally {
+      setExporting(false);
+    }
     // No celular, a folha de compartilhar (Salvar em Arquivos, AirDrop…);
     // no computador, o download direto.
     const touch = window.matchMedia('(pointer: coarse)').matches;
@@ -528,19 +607,50 @@ export function ExpenseLedger({
               </h1>
             </div>
             <div className="flex shrink-0 gap-2">
-              <Button
-                variant="glass-quiet"
-                onClick={() => void exportVisible()}
-                disabled={!exported.length}
-                aria-label={
-                  filtered
-                    ? `Exportar ${exported.length} gastos filtrados`
-                    : `Exportar ${exported.length} gastos`
-                }
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (!open) return;
+                  void loadPdf().catch(() => undefined);
+                  void loadXlsx().catch(() => undefined);
+                }}
               >
-                <Download />
-                Exportar
-              </Button>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="glass-quiet"
+                      disabled={!exported.length || exporting}
+                      aria-label={
+                        filtered
+                          ? `Exportar ${exported.length} gastos filtrados`
+                          : `Exportar ${exported.length} gastos`
+                      }
+                    />
+                  }
+                >
+                  <Download />
+                  {exporting ? 'Gerando…' : 'Exportar'}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-72 rounded-[22px] p-2"
+                >
+                  {EXPORTS.map(({ format, label, hint, icon: Icon }) => (
+                    <DropdownMenuItem
+                      key={format}
+                      className="min-h-14 gap-3 rounded-[14px] px-3 py-2"
+                      onClick={() => void exportVisible(format)}
+                    >
+                      <Icon className="size-5 text-muted-foreground" />
+                      <span className="min-w-0">
+                        <span className="block font-medium">{label}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {hint}
+                        </span>
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button variant="glass" onClick={() => setEntryOpen(true)}>
                 <Plus />
                 Novo
