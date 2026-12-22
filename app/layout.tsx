@@ -1,5 +1,6 @@
 import { BottomTabBar } from '@/components/bottom-tab-bar';
 import type { Metadata, Viewport } from 'next';
+import { cookies } from 'next/headers';
 import { connection } from 'next/server';
 import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
@@ -7,6 +8,7 @@ import './globals.css';
 import { PwaRegister } from '@/components/pwa-register';
 import { LoadingActivity } from '@/components/loading-activity';
 import { AppLock } from '@/components/app-lock';
+import { isDark, THEME_COOKIE } from '@/lib/theme';
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -84,8 +86,14 @@ export default async function RootLayout({
   // Toda página é montada no pedido: o nonce da política de scripts (proxy.ts)
   // muda a cada vez, e uma página estática sairia com scripts bloqueados.
   await connection();
+  const dark = isDark((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <html lang="pt-BR" className="dark" suppressHydrationWarning>
+    <html
+      lang="pt-BR"
+      className={dark ? 'dark' : undefined}
+      style={{ colorScheme: dark ? 'dark' : 'light' }}
+      suppressHydrationWarning
+    >
       <body
         className={`${GeistSans.variable} ${GeistMono.variable} antialiased`}
       >

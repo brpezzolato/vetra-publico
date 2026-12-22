@@ -38,6 +38,7 @@ import { createClient } from '@/lib/supabase/client';
 import { NotificationCenter } from '@/components/notification-center';
 import { VetraMark } from '@/components/vetra-mark';
 import { updateApp } from '@/lib/app-update';
+import { rememberTheme } from '@/lib/theme';
 import { switchTheme } from '@/lib/theme-transition';
 import { useInstalledApp } from '@/lib/installed-app';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -175,6 +176,7 @@ export function AppHeader({
   const theme = (event: React.MouseEvent<HTMLElement>) => {
     const next = !dark;
     switchTheme(next, event, () => setDark(next));
+    rememberTheme(next);
   };
   const logout = async () => {
     if (onSignOut) {

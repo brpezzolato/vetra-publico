@@ -70,8 +70,9 @@ export default function PrivacyPage() {
           title: 'Cookies',
           body: (
             <p>
-              Só os necessários para manter você conectado. Não há cookies de
-              propaganda nem de rastreamento.
+              Só os necessários para manter você conectado e lembrar o tema,
+              claro ou escuro, neste aparelho. Não há cookies de propaganda nem
+              de rastreamento.
             </p>
           ),
         },
