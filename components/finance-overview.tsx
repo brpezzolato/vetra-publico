@@ -61,8 +61,7 @@ const HOME_TABS = ['gastos', 'semana', 'cofrinhos', 'parcelas'] as const;
 const TAB_LABELS: Record<(typeof HOME_TABS)[number], string> = {
   gastos: 'Gastos',
   semana: 'Semana',
-  // Os cofrinhos: a chave segue `cofrinhos`.
-  cofrinhos: 'Futuro',
+  cofrinhos: 'Cofrinhos',
   parcelas: 'Parcelas',
 };
 type HomeTab = (typeof HOME_TABS)[number];
@@ -390,7 +389,7 @@ export function FinanceOverview({
         </section>
       </div>,
       <div key="cofrinhos" className="p-5 md:p-6">
-        {/* Futuro: cofrinhos (total em destaque, um por linha). */}
+        {/* Cofrinhos: total em destaque e um por linha. */}
         {banksLoading ? (
           <div className="grid gap-3" aria-hidden="true">
             <Skeleton className="h-4 w-36" />
@@ -525,9 +524,14 @@ export function FinanceOverview({
           <div className="grid min-w-0 gap-6">
             {balancesBlock}
             {ready ? (
-              <section className="overflow-hidden rounded-3xl border bg-card">
-                {tabPages[0]}
-              </section>
+              <>
+                <section className="overflow-hidden rounded-3xl border bg-card">
+                  {tabPages[0]}
+                </section>
+                <section className="overflow-hidden rounded-3xl border bg-card">
+                  {tabPages[2]}
+                </section>
+              </>
             ) : (
               !error && <Skeleton className="h-[34rem] rounded-3xl" />
             )}
@@ -539,9 +543,6 @@ export function FinanceOverview({
                 <ReviewTeaser entries={entries} />
                 <section className="overflow-hidden rounded-3xl border bg-card">
                   {tabPages[1]}
-                </section>
-                <section className="overflow-hidden rounded-3xl border bg-card">
-                  {tabPages[2]}
                 </section>
                 <section className="overflow-hidden rounded-3xl border bg-card">
                   {tabPages[3]}
