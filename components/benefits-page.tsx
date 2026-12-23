@@ -328,7 +328,7 @@ export function BenefitsPage() {
               />
             </GroupedSection>
 
-            <div className="mt-4 grid items-start gap-3 md:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 items-start gap-3 md:grid-cols-2">
               {wallets.map((item) => (
                 <BenefitWalletCard
                   key={item.key}

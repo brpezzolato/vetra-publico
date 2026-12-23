@@ -36,7 +36,7 @@ export function SubscriptionsHero({
   return (
     <section
       aria-label="Resumo do mês"
-      className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]"
+      className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]"
     >
       <div className="rounded-3xl border bg-card p-5 shadow-sm md:p-6">
         <p className="text-sm font-semibold first-letter:uppercase">

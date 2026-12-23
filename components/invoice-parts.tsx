@@ -504,7 +504,7 @@ export function CategoryBreakdown({
   return (
     <section className="mb-8">
       <h2 className="mb-3 text-sm font-semibold">Por categoria</h2>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {parts.map(([name, value]) => (
           <div key={name}>
             <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -562,7 +562,7 @@ export function ExpenseList({ invoice }: { invoice: CardInvoice }) {
         </span>
       </div>
       {days.length ? (
-        <div className="grid gap-5">
+        <div className="grid grid-cols-1 gap-5">
           {days.map(([day, items]) => (
             <div key={day}>
               <div className="flex items-baseline justify-between gap-3 border-b border-border/70 pb-1.5 text-xs text-muted-foreground">

@@ -106,7 +106,7 @@ export function InvoiceOverview({
     limits.find((item) => item.account === account);
 
   return (
-    <div className="grid gap-9">
+    <div className="grid grid-cols-1 gap-9">
       <section aria-label="Faturas" className="divide-y border-y">
         {sorted.map(({ card, current }) => (
           <CardRow
