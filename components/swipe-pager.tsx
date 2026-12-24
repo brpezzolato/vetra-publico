@@ -34,6 +34,8 @@ const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 /** Uma aba de distância; cada aba a mais no caminho soma `STEP_MS`. */
 const BASE_MS = 360;
 const STEP_MS = 160;
+/** Maior sobra que `fit` segura, em parte da altura da tela. */
+const HOLD_MAX = 0.15;
 
 export type PagerControl = {
   /** Posição em páginas (fracionária), aplicada já, sem transição. */
@@ -169,6 +171,9 @@ export function SwipePager({
     // de desenhar.
     const lost = y - window.scrollY;
     if (lost < 0.5) return;
+    // Só para sobra pequena: com o conteúdo bem mais curto (troca de dia nos
+    // últimos gastos), devolver deixaria a tela inteira no vazio.
+    if (lost > window.innerHeight * HOLD_MAX) return;
     viewport.style.height = `${target + lost}px`;
     window.scrollTo({ top: y, behavior: 'instant' });
     let queued = 0;

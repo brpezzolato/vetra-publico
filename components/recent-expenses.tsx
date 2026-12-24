@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
 import { dayLabel, ExpenseDayList } from '@/components/expense-line';
 import Link from '@/components/navigation-link';
@@ -52,6 +52,21 @@ export function RecentExpenses({
   const pages = days.length;
   const current = Math.min(page, pages - 1);
   const day = days[current]!;
+  // Dia mais curto com a tela rolada até as setas: a rolagem sobe junto e as
+  // setas continuam sob o dedo, em vez de a tela parar no vazio.
+  const barRef = useRef<HTMLDivElement>(null);
+  const barTop = useRef<number | null>(null);
+  const goTo = (next: number) => {
+    barTop.current = barRef.current?.getBoundingClientRect().top ?? null;
+    setPage(next);
+  };
+  useLayoutEffect(() => {
+    const before = barTop.current;
+    barTop.current = null;
+    if (before === null || !barRef.current) return;
+    const moved = barRef.current.getBoundingClientRect().top - before;
+    if (moved < 0) window.scrollBy({ top: moved, behavior: 'instant' });
+  }, [current]);
   const visible = entries.filter((entry) => saoDate(entry.occurred_at) === day);
   const spentToday = entries
     .filter(
@@ -104,14 +119,17 @@ export function RecentExpenses({
             </p>
           )}
           {pages > 1 && (
-            <div className="flex items-center justify-between border-t px-5 py-3 md:px-6">
+            <div
+              ref={barRef}
+              className="flex items-center justify-between border-t px-5 py-3 md:px-6"
+            >
               <Button
                 type="button"
                 variant="glass-quiet"
                 size="icon"
                 aria-label="Dia seguinte"
                 disabled={current === 0}
-                onClick={() => setPage(Math.max(0, current - 1))}
+                onClick={() => goTo(Math.max(0, current - 1))}
               >
                 <ChevronLeftSymbol />
               </Button>
@@ -127,7 +145,7 @@ export function RecentExpenses({
                 size="icon"
                 aria-label="Dia anterior"
                 disabled={current >= pages - 1}
-                onClick={() => setPage(Math.min(pages - 1, current + 1))}
+                onClick={() => goTo(Math.min(pages - 1, current + 1))}
               >
                 <ChevronRightSymbol />
               </Button>
