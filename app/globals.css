@@ -191,6 +191,22 @@ html[data-theme-transition] [data-vetra-private] {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Teclado aberto (components/dialog-keyboard.tsx): respiro para rolar o fim
+   do modal para cima do teclado. */
+[data-slot='dialog-content'][data-keyboard='open']::after {
+  content: '';
+  height: var(--vetra-keyboard-cover, 0px);
+}
+
+/* O iOS encolhe a página com o teclado; o fundo do modal continua por trás
+   dele, senão a tela aparecia sem desfoque entre os dois. */
+@media (pointer: coarse) {
+  body:has([data-slot='dialog-content'] :is(input, textarea):focus)
+    [data-slot='dialog-overlay'] {
+    bottom: -60rem;
+  }
+}
+
 /* Esconde a barra de rolagem nativa em tudo, sem mudar o comportamento.
    Regra global única; onde ajudar, use o ScrollArea do shadcn. */
 * {
