@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
+import { useExpenseCategories } from '@/components/custom-categories';
 import {
   MATCH_LABEL,
   merchantText,
@@ -66,9 +66,14 @@ export function MerchantAliasDialog({
   const [preview, setPreview] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const categories = [...new Set([category, ...EXPENSE_CATEGORIES])].filter(
-    (value) => value !== 'Outros',
-  );
+  const options = useExpenseCategories();
+  const categories = [
+    ...new Set([
+      category,
+      ...(rule?.category ? [rule.category] : []),
+      ...options,
+    ]),
+  ].filter((value) => value !== 'Outros');
   const finalCategory = ruleCategory === KEEP ? null : ruleCategory;
   const valid = merchantText(pattern).length >= 2 && name.trim().length > 0;
 

@@ -435,6 +435,7 @@ export function demoTables(): Record<string, Row[]> {
     user_preferences: [],
     spending_room_exclusions: [],
     merchant_rules: [],
+    custom_categories: [],
     merchant_aliases: [
       {
         id: id('ma'),

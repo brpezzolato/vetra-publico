@@ -35,6 +35,7 @@ export function createClient() {
         try {
           localStorage.removeItem('vetra:dashboard-cache');
           localStorage.removeItem('vetra:card-nicknames');
+          localStorage.removeItem('vetra:custom-categories');
           sessionStorage.removeItem('vetra:bank-menu-cache');
         } catch {}
         window.location.replace(next ? '/' : '/auth');

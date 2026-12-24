@@ -57,6 +57,12 @@ beforeAll(async () => {
   );
   await db.exec(nickname);
   await db.exec(nickname);
+  const categories = readFileSync(
+    'supabase/migrations/0006_categorias_criadas.sql',
+    'utf8',
+  );
+  await db.exec(categories);
+  await db.exec(categories);
   await as(ANA);
   await db.exec(`
     select save_card('Nubank', 'nubank', 1, 8, 5000);
@@ -208,6 +214,24 @@ describe('banco de dados', () => {
     ).toEqual([{ nickname: 'Do dia a dia' }]);
   });
 
+  it('categoria criada: sem repetir, e só da própria pessoa', async () => {
+    await db.exec('begin');
+    await as(ANA);
+    await db.exec(`insert into custom_categories(name) values ('Viagem')`);
+    await as(BIA);
+    expect(await rows('select name from custom_categories')).toEqual([]);
+    await db.exec(`insert into custom_categories(name) values ('Viagem')`);
+    await rows(`delete from custom_categories`);
+    await as(ANA);
+    expect(await rows('select name from custom_categories')).toEqual([
+      { name: 'Viagem' },
+    ]);
+    await expect(
+      rows(`insert into custom_categories(name) values ('viagem')`),
+    ).rejects.toThrow(/custom_categories_user_name/);
+    await db.exec('rollback');
+  });
+
   it('renomear leva tudo junto', async () => {
     await as(ANA);
     await db.exec(`
@@ -265,6 +289,7 @@ describe('banco de dados', () => {
     await db.exec(`
       insert into user_preferences(key, value) values ('calendar', '{}');
       insert into expense_reviews(user_id, pair_key) values ('${ANA}', 'par');
+      insert into custom_categories(name) values ('Viagem');
       insert into merchant_rules(user_id, merchant, category) values ('${ANA}', 'feira', 'Mercado');`);
     await rows('select clear_my_data()');
     await db.exec('reset role');

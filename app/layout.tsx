@@ -9,6 +9,7 @@ import { PwaRegister } from '@/components/pwa-register';
 import { LoadingActivity } from '@/components/loading-activity';
 import { AppLock } from '@/components/app-lock';
 import { CardNicknamesLoader } from '@/components/card-name';
+import { CustomCategoriesLoader } from '@/components/custom-categories';
 import { DialogKeyboard } from '@/components/dialog-keyboard';
 import { isDark, THEME_COOKIE } from '@/lib/theme';
 
@@ -102,6 +103,7 @@ export default async function RootLayout({
         <PwaRegister />
         <DialogKeyboard />
         <CardNicknamesLoader />
+        <CustomCategoriesLoader />
         <LoadingActivity />
         <AppLock>
           {children}

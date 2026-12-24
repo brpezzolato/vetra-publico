@@ -17,6 +17,7 @@ import {
   ScanFace,
   ShieldCheck,
   Sparkles,
+  Tag,
   UserRound,
   type LucideIcon,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ import { sortPaymentCardsByUsage, type PaymentCard } from '@/lib/payment-cards';
 import { AccountSettings } from '@/components/account-settings';
 import { BankSettings } from '@/components/bank-settings';
 import { VaultVisibilitySettings } from '@/components/vault-visibility-settings';
+import { CategorySettings } from '@/components/custom-categories';
 import { ExpenseAssistant } from '@/components/expense-assistant';
 import { Button } from '@/components/ui/button';
 import { BiometricLockSettings } from '@/components/biometric-lock-settings';
@@ -148,6 +150,7 @@ export function FinancialTracker({
   const views: Record<SectionKey, React.ReactNode> = {
     bancos: <BankSettings onChanged={reload} />,
     cofrinhos: <VaultVisibilitySettings />,
+    'minhas-categorias': <CategorySettings />,
     categorias: !entries ? (
       <SectionLoading />
     ) : (
@@ -245,6 +248,9 @@ export function FinancialTracker({
             <GroupedSection title="Seu dinheiro">
               {SECTIONS.filter((item) => item.group === 'dinheiro').map(row)}
             </GroupedSection>
+            <GroupedSection title="Categorias">
+              {SECTIONS.filter((item) => item.group === 'categorias').map(row)}
+            </GroupedSection>
             <GroupedSection title="Avisos e segurança">
               {linkRow(
                 '/notificacoes',
@@ -276,11 +282,17 @@ export function FinancialTracker({
   );
 }
 
-type SectionKey = 'bancos' | 'cofrinhos' | 'categorias' | 'seguranca' | 'conta';
+type SectionKey =
+  | 'bancos'
+  | 'cofrinhos'
+  | 'minhas-categorias'
+  | 'categorias'
+  | 'seguranca'
+  | 'conta';
 
 type Section = {
   key: SectionKey;
-  group: 'dinheiro' | 'seguranca' | 'conta';
+  group: 'dinheiro' | 'categorias' | 'seguranca' | 'conta';
   title: string;
   hint: string;
   description: string;
@@ -307,9 +319,17 @@ const SECTIONS: Section[] = [
     icon: PiggyBank,
   },
   {
+    key: 'minhas-categorias',
+    group: 'categorias',
+    title: 'Categorias',
+    hint: 'Crie as suas ou veja todas',
+    description: 'As categorias que você pode dar a cada gasto.',
+    icon: Tag,
+  },
+  {
     key: 'categorias',
-    group: 'dinheiro',
-    title: 'Nomes e categorias',
+    group: 'categorias',
+    title: 'Nomes e categorias automáticas',
     hint: 'Regras para o que você lança',
     description: 'Como cada lugar ganha nome e categoria.',
     icon: Sparkles,

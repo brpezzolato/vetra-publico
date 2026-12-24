@@ -6,7 +6,7 @@ import Decimal from 'decimal.js';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import type { PaymentCard, PaymentMethodId } from '@/lib/payment-cards';
 import { resolvePaymentMethod } from '@/lib/payment-cards';
-import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
+import { useExpenseCategories } from '@/components/custom-categories';
 import { createClient } from '@/lib/supabase/client';
 import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
@@ -120,7 +120,8 @@ export function EntryDetails({
   const [error, setError] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [creatingRule, setCreatingRule] = useState(false);
-  const categories = [...new Set([entry.category, ...EXPENSE_CATEGORIES])];
+  const options = useExpenseCategories();
+  const categories = [...new Set([entry.category, ...options])];
   const paymentOptions: { account: string; bankId: PaymentMethodId }[] =
     cards.map((card) => ({ account: card.account, bankId: card.bank_id }));
   if (!paymentOptions.some((option) => option.account === entry.account))

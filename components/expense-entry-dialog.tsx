@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { AccountSelect } from '@/components/account-select';
 import { AddBankDialog } from '@/components/bank-dialogs';
 import { useCardName } from '@/components/card-name';
+import { useExpenseCategories } from '@/components/custom-categories';
 import { DateInput } from '@/components/date-input';
 import { Private } from '@/components/private-value';
 import { TimeInput } from '@/components/time-input';
@@ -28,7 +29,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { localMinute, momentOf } from '@/lib/entry-moment';
-import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { INCOME_CATEGORIES } from '@/lib/income';
 import { refreshWidgetsOnce } from '@/lib/manual-refresh';
@@ -107,6 +107,7 @@ export function ExpenseEntryDialog({
   };
 }) {
   const cardName = useCardName();
+  const categories = useExpenseCategories();
   const supabase = useMemo(() => createClient(), []);
   // Um banco cadastrado aqui dentro entra na lista na hora.
   const [known, setKnown] = useState(cards);
@@ -375,9 +376,7 @@ export function ExpenseEntryDialog({
                       {mode === 'expense' ? (
                         <CategorySelect
                           value={category}
-                          options={[
-                            ...new Set([category, ...EXPENSE_CATEGORIES]),
-                          ].sort(
+                          options={[...new Set([category, ...categories])].sort(
                             (a, b) =>
                               Number(a === 'Outros') - Number(b === 'Outros'),
                           )}

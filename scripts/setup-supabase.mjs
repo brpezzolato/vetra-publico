@@ -82,6 +82,8 @@ try {
   console.log('Benefício no valor do dia: pronto.');
   await sql(file('supabase/migrations/0005_apelido_dos_cartoes.sql'));
   console.log('Apelido dos cartões: pronto.');
+  await sql(file('supabase/migrations/0006_categorias_criadas.sql'));
+  console.log('Categorias criadas: prontas.');
 
   const auth = {
     mailer_autoconfirm: false,

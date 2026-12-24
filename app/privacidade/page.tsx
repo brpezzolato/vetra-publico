@@ -20,8 +20,8 @@ export default function PrivacyPage() {
                 </li>
                 <li>
                   O que você digita: bancos, apelidos dos cartões, saldos,
-                  limites, compras, entradas, assinaturas, pagamentos e
-                  cofrinhos.
+                  limites, compras, entradas, assinaturas, pagamentos, cofrinhos
+                  e as categorias que você cria.
                 </li>
                 <li>
                   As suas preferências e, se você ligar o bloqueio, a chave

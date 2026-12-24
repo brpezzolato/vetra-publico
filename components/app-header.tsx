@@ -187,6 +187,7 @@ export function AppHeader({
     if (!error) {
       localStorage.removeItem('vetra:dashboard-cache');
       localStorage.removeItem('vetra:card-nicknames');
+      localStorage.removeItem('vetra:custom-categories');
       sessionStorage.removeItem(BANK_MENU_CACHE_KEY);
       router.replace('/auth');
     }

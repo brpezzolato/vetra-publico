@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
+import { useExpenseCategories } from '@/components/custom-categories';
 import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { resolveCardBank, type PaymentCard } from '@/lib/payment-cards';
@@ -54,6 +54,7 @@ export function ExpenseAssistant({
   /** Título acima das duplicatas; some junto com elas. */
   heading?: string;
 }) {
+  const categories = useExpenseCategories();
   const db = useMemo(() => createClient(), []);
   const [rules, setRules] = useState<Rule[]>([]),
     [reviews, setReviews] = useState<string[]>([]),
@@ -219,7 +220,7 @@ export function ExpenseAssistant({
                 <SelectValue placeholder="Categoria" />
               </SelectTrigger>
               <SelectContent>
-                {[...new Set([...EXPENSE_CATEGORIES, category])]
+                {[...new Set([...categories, category])]
                   .filter((item) => item && item !== 'Outros')
                   .map((item) => (
                     <SelectItem key={item} value={item}>

@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AccountNameDialog } from '@/components/account-name-dialog';
 import { ConfirmEmailDialog } from '@/components/confirm-email-dialog';
 import { GroupedRow, GroupedSection, RowIcon } from '@/components/grouped-list';
+import { writeNicknames } from '@/lib/card-nicknames';
+import { writeCategories } from '@/lib/custom-categories';
 import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 
@@ -15,6 +17,8 @@ function forgetLocalData() {
     localStorage.removeItem('vetra:monthly-budget');
     sessionStorage.removeItem('vetra:bank-menu-cache');
   } catch {}
+  writeNicknames({});
+  writeCategories([]);
 }
 
 /** Configurações → Sua conta: nome, senha, sair, limpar os dados e excluir. */

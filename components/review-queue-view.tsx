@@ -8,7 +8,7 @@ import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
+import { useExpenseCategories } from '@/components/custom-categories';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { resolvePaymentMethod, type PaymentCard } from '@/lib/payment-cards';
 import { reviewKey, reviewQueue, type ReviewCard } from '@/lib/review-queue';
@@ -19,7 +19,6 @@ import { money } from '@/lib/money';
    (`save_merchant_alias`) e corrige as compras existentes e as próximas. */
 
 const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
-const CATEGORIES = EXPENSE_CATEGORIES.filter((value) => value !== 'Outros');
 
 export function ReviewQueueView({
   entries,
@@ -150,6 +149,7 @@ function ReviewCardPanel({
   onSaved: (name: string, category: string | null) => Promise<void>;
   onSkip: () => Promise<void>;
 }) {
+  const options = useExpenseCategories();
   const [name, setName] = useState(card.description);
   const [category, setCategory] = useState<string | null>(
     card.category === 'Outros' ? null : card.category,
@@ -211,19 +211,21 @@ function ReviewCardPanel({
       <fieldset className="mt-5">
         <legend className="mb-2 text-sm">Categoria</legend>
         <div className="flex flex-wrap gap-2">
-          {CATEGORIES.map((value) => (
-            <Button
-              key={value}
-              type="button"
-              size="sm"
-              variant={category === value ? 'glass' : 'glass-quiet'}
-              aria-pressed={category === value}
-              className="rounded-full"
-              onClick={() => setCategory(category === value ? null : value)}
-            >
-              {value}
-            </Button>
-          ))}
+          {options
+            .filter((value) => value !== 'Outros')
+            .map((value) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={category === value ? 'glass' : 'glass-quiet'}
+                aria-pressed={category === value}
+                className="rounded-full"
+                onClick={() => setCategory(category === value ? null : value)}
+              >
+                {value}
+              </Button>
+            ))}
         </div>
       </fieldset>
 
