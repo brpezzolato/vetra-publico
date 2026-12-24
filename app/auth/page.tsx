@@ -188,7 +188,7 @@ export default function AuthPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="h-12 rounded-2xl px-4 text-base"
+                  className="h-12 px-5 text-base"
                 />
               </div>
               <div className="grid gap-1.5">
@@ -210,7 +210,7 @@ export default function AuthPage() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="h-12 rounded-2xl px-4 pr-12 text-base"
+                    className="h-12 px-5 pr-12 text-base"
                   />
                   <Button
                     type="button"

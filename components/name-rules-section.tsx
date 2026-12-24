@@ -83,7 +83,7 @@ export function NameRulesSection({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Buscar regra"
             aria-label="Buscar regra de nome"
-            className="h-10 rounded-xl pr-9 pl-9"
+            className="h-10 pr-9 pl-9"
           />
           {query && (
             <Button

@@ -77,7 +77,7 @@ export function EmailCodeForm({
         onChange={(event) =>
           setCode(event.target.value.replace(/\D/g, '').slice(0, 10))
         }
-        className="h-14 rounded-2xl px-4 text-center text-2xl font-semibold tracking-[0.3em] tabular-nums placeholder:text-base placeholder:font-normal placeholder:tracking-normal md:text-2xl"
+        className="h-14 px-5 text-center text-2xl font-semibold tracking-[0.3em] tabular-nums placeholder:text-base placeholder:font-normal placeholder:tracking-normal md:text-2xl"
       />
       {message && (
         <p role="alert" className="rounded-2xl bg-muted p-3 text-sm">

@@ -12,7 +12,7 @@ import { createClient } from '@/lib/supabase/client';
    iPhone, e a sessão não voltaria para cá. Serve para quem esqueceu a senha e
    para quem já entrou: nos dois casos o código do e-mail vem antes. */
 
-const FIELD = 'h-12 rounded-2xl px-4 text-base';
+const FIELD = 'h-12 px-5 text-base';
 /** Código conferido há pouco: recarregar a tela não pede outro. */
 const VERIFIED_KEY = 'vetra:password-code-at';
 const VERIFIED_MS = 10 * 60_000;
