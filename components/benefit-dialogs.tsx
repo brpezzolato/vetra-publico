@@ -4,6 +4,7 @@ import { ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
 import { BrandPicker } from '@/components/brand-picker';
 import { DateInput } from '@/components/date-input';
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -259,8 +260,8 @@ export function RechargeDialog({
           <DialogHeader>
             <DialogTitle>Registrar depósito</DialogTitle>
             <DialogDescription>
-              Soma no saldo de {account}, sem contar como renda. Se for de antes
-              do saldo informado, entra só no histórico.
+              Soma no saldo de <CardName account={account} />, sem contar como
+              renda. Se for de antes do saldo informado, entra só no histórico.
             </DialogDescription>
           </DialogHeader>
           <div className="my-5 grid gap-2 text-sm">

@@ -15,6 +15,7 @@ import { EntryDetails } from '@/components/entry-details';
 import { ExpenseDayList } from '@/components/expense-line';
 import { toTotalsView } from '@/lib/entry-share';
 import { NavigationBackButton } from '@/components/navigation-back-button';
+import { useCardName } from '@/components/card-name';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import { CalendarIcon } from '@/components/calendar-icon';
@@ -113,6 +114,7 @@ export function PeriodSummaryView({
   /** Recargas dos benefícios, para o calendário. */
   benefitDeposits?: FinancialEntry[];
 }) {
+  const cardName = useCardName();
   const [entries, setEntries] = useState(initialEntries);
   const [selected, setSelected] = useState<FinancialEntry | null>(null);
   const [todayIso] = useState(() => saoDate(new Date()));
@@ -185,6 +187,7 @@ export function PeriodSummaryView({
       bills: invoices?.bills ?? [],
       limits: invoices?.limits ?? [],
       ...calendarOptions,
+      cardName,
     });
   const calendar = useMemo(
     () =>
@@ -200,8 +203,17 @@ export function PeriodSummaryView({
         bills: invoices?.bills ?? [],
         limits: invoices?.limits ?? [],
         ...calendarOptions,
+        cardName,
       }),
-    [month, todayIso, entries, invoices, subscriptions, calendarOptions],
+    [
+      month,
+      todayIso,
+      entries,
+      invoices,
+      subscriptions,
+      calendarOptions,
+      cardName,
+    ],
   );
   const calendarDay = calendar.days.find((item) => item.day === day);
   const upcoming = calendar.days.filter(
@@ -293,7 +305,10 @@ export function PeriodSummaryView({
     ranking === 'categoria'
       ? monthView.byCategory
       : ranking === 'conta'
-        ? monthView.byAccount
+        ? monthView.byAccount.map((row) => ({
+            ...row,
+            name: cardName(row.name),
+          }))
         : monthView.topMerchants.slice(0, 10);
 
   return (
@@ -733,7 +748,10 @@ export function PeriodSummaryView({
                         />
                         <Breakdown
                           title="Por conta"
-                          rows={dayView.byAccount}
+                          rows={dayView.byAccount.map((row) => ({
+                            ...row,
+                            name: cardName(row.name),
+                          }))}
                           empty="Sem gastos."
                         />
                       </div>

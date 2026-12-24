@@ -172,9 +172,12 @@ export function monthCalendar({
   custom = [],
   hidden = [],
   benefits,
+  cardName = (account) => account,
 }: {
   month: string;
   today: string;
+  /** Nome de exibição do cartão (apelido). */
+  cardName?: (account: string) => string;
   entries: FinancialEntry[];
   cards: PaymentCard[];
   cycles: CardCycle[];
@@ -226,8 +229,8 @@ export function monthCalendar({
           kind: 'payment',
           day: payment.date,
           title: early
-            ? `Pagamento antecipado ${card.account}`
-            : `Pagamento da fatura ${card.account}`,
+            ? `Pagamento antecipado ${cardName(card.account)}`
+            : `Pagamento da fatura ${cardName(card.account)}`,
           amount: payment.amount,
           weighs: true,
           settled: true,
@@ -247,7 +250,7 @@ export function monthCalendar({
       events.push({
         kind: 'invoice',
         day: invoice.due,
-        title: `Fatura ${card.account}`,
+        title: `Fatura ${cardName(card.account)}`,
         // Paga: o valor que ela teve; senão, o que falta.
         amount: (balance.lte(0)
           ? new Decimal(invoice.charged)
@@ -281,7 +284,9 @@ export function monthCalendar({
         weighs: !onCard,
         settled: false,
         estimated: false,
-        note: onCard ? `No ${item.account}: já conta na fatura` : item.account,
+        note: onCard
+          ? `No ${cardName(item.account)}: já conta na fatura`
+          : cardName(item.account),
       });
   }
 
@@ -295,7 +300,7 @@ export function monthCalendar({
     );
     const title = `Depósito ${
       family[0].bank_id === 'other'
-        ? family[0].account
+        ? cardName(family[0].account)
         : bankName(family[0].bank_id)
     }`;
     const days = depositDays(deposits, today);

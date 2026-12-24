@@ -18,6 +18,7 @@ import { GroupedRow, GroupedSection } from '@/components/grouped-list';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import { NextDepositDialog } from '@/components/next-deposit-dialog';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
+import { useCardName } from '@/components/card-name';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -60,8 +61,11 @@ type Data = {
 
 const fullDay = (day: string) => day.split('-').reverse().join('/');
 
-const groupName = (benefit: BenefitBalance) =>
-  benefit.bank === 'other' ? benefit.key : bankName(benefit.bank);
+const groupName = (
+  benefit: BenefitBalance,
+  cardName: (account: string) => string,
+) =>
+  benefit.bank === 'other' ? cardName(benefit.key) : bankName(benefit.bank);
 
 const cycleLabel = (cycle: BenefitCycle) =>
   !cycle.start
@@ -74,6 +78,7 @@ const cycleLabel = (cycle: BenefitCycle) =>
    depósito, a previsão e o extrato por ciclo. Sem nenhum, o acervo de logos já
    aparece na tela para escolher. */
 export function BenefitsPage() {
+  const cardName = useCardName();
   const client = useMemo(() => createClient(), []);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
@@ -135,8 +140,10 @@ export function BenefitsPage() {
         ...new Map(
           (data?.benefits ?? []).map((item) => [item.group, item]),
         ).values(),
-      ].sort((a, b) => groupName(a).localeCompare(groupName(b))),
-    [data],
+      ].sort((a, b) =>
+        groupName(a, cardName).localeCompare(groupName(b, cardName)),
+      ),
+    [cardName, data],
   );
   const active = groups.find((item) => item.group === company) ?? groups[0];
   const wallets = useMemo(
@@ -212,7 +219,7 @@ export function BenefitsPage() {
         <div className="flex items-start justify-between gap-3">
           <h1 className="flex min-h-8 items-center gap-2 text-sm text-muted-foreground">
             {active && <PaymentCardIcon bankId={active.bank} size="sm" />}
-            {active ? groupName(active) : 'Benefícios'}
+            {active ? groupName(active, cardName) : 'Benefícios'}
           </h1>
           {active && (
             <Button
@@ -299,7 +306,7 @@ export function BenefitsPage() {
                         setWallet(null);
                       }}
                     >
-                      {groupName(item)}
+                      {groupName(item, cardName)}
                     </Button>
                   ))}
                 </div>
@@ -389,7 +396,11 @@ export function BenefitsPage() {
                         onClick={() => setWallet(key)}
                       >
                         {Icon && <Icon />}
-                        {item ? benefitName(item.type) : 'Tudo'}
+                        {!item
+                          ? 'Tudo'
+                          : cardName(item.key) === item.key
+                            ? benefitName(item.type)
+                            : cardName(item.key)}
                         <span className="tabular-nums opacity-70">
                           <Private>{money(spentIn(key))}</Private>
                         </span>

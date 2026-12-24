@@ -15,6 +15,7 @@ import {
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
+import { useCardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
@@ -37,7 +38,12 @@ type Band = {
   tone: string;
 };
 
-function band(entry: BoardEntry, today: string, match?: SubscriptionMatch) {
+function band(
+  entry: BoardEntry,
+  today: string,
+  cardName: (account: string) => string,
+  match?: SubscriptionMatch,
+) {
   const next = match?.nextDate ?? entry.item.next_date;
   switch (entry.kind) {
     case 'paid':
@@ -73,7 +79,7 @@ function band(entry: BoardEntry, today: string, match?: SubscriptionMatch) {
               : days === 0
                 ? 'Vence hoje'
                 : `Era para ${ddmm(entry.day)}; falta registrar`,
-        detail: `${days >= 0 ? `Dia ${ddmm(entry.day)} · ` : ''}no ${entry.account}`,
+        detail: `${days >= 0 ? `Dia ${ddmm(entry.day)} · ` : ''}no ${cardName(entry.account)}`,
         tone: 'text-sky-600 dark:text-sky-400',
       };
     }
@@ -125,13 +131,14 @@ export function SubscriptionCard({
   onRegister?: () => void;
   onDelete: () => void;
 }) {
+  const cardName = useCardName();
   const { item } = entry;
   const other = item.paid_by_me === false;
   const paused = entry.kind === 'paused';
   // O mesmo cartão da reserva: a paga no cartão onde caiu, a que falta no
   // cadastrado (lib/subscription-month.ts).
   const account = entry.account;
-  const status: Band = band(entry, today, match);
+  const status: Band = band(entry, today, cardName, match);
   const StatusIcon = status.icon;
 
   return (
@@ -166,7 +173,7 @@ export function SubscriptionCard({
             </p>
           </div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {other ? 'Outra pessoa paga' : account}
+            {other ? 'Outra pessoa paga' : cardName(account)}
           </p>
           <p
             className={cn(

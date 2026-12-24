@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { accountBalance, accountMovements } from './account-balance';
+import { displayCardName, nicknamesOf } from './card-nicknames';
 import { loadAccountInputs } from './accounts-query';
 import type { BankDetail, BankTransaction } from './bank-detail';
 import type { BankId } from './banks';
@@ -97,10 +98,12 @@ export async function loadBankDetail(
     .from('payment_cards')
     .select('*')
     .eq('user_id', userId)
-    .eq('bank_id', bank)
     .order('created_at');
   if (error) throw new Error(error.message);
-  const cards = (data ?? []) as PaymentCard[];
+  const all = (data ?? []) as PaymentCard[];
+  // A fatura e a transferência citam contas de outros bancos pelo apelido.
+  const nicknames = nicknamesOf(all);
+  const cards = all.filter((card) => card.bank_id === bank);
   const account = cards.find(
     (card) => isAccount(card) && (!name || card.account === name),
   );
@@ -139,7 +142,9 @@ export async function loadBankDetail(
     balance: accountBalance(account, inputs, now).toNumber(),
     openingAt: opening,
     days,
-    transactions: accountMovements(account.account, inputs)
+    transactions: accountMovements(account.account, inputs, (name) =>
+      displayCardName(name, nicknames),
+    )
       .filter(
         (movement) =>
           Date.parse(movement.at) >= Date.parse(start) &&

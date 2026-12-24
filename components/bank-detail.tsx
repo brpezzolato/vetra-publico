@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PiggyBank } from 'lucide-react';
 import { AdjustBalanceDialog } from '@/components/bank-dialogs';
 import { RechargeDialog } from '@/components/benefit-dialogs';
+import { useCardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { AppHeader } from '@/components/app-header';
 import Link from '@/components/navigation-link';
@@ -113,6 +114,7 @@ export function BankDetailScreen({
   bank: BankId;
   account: string | null;
 }) {
+  const cardName = useCardName();
   const color = bankColour(bank);
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const key = `${bank}:${account ?? ''}:${days}`;
@@ -299,7 +301,7 @@ export function BankDetailScreen({
             <PaymentCardIcon bankId={bank} />
             <div className="min-w-0">
               <h1 className="text-xl font-semibold tracking-tight">
-                {detail?.account ?? account ?? bankName(bank)}
+                {cardName(detail?.account ?? account ?? bankName(bank))}
               </h1>
               <p className="text-xs text-muted-foreground">
                 {detail ? openingLabel(detail.openingAt) : 'Carregando…'}
@@ -505,7 +507,7 @@ export function BankDetailScreen({
         <BankTransactionDialog
           key={selected.id}
           transaction={selected}
-          accountName={detail?.account ?? bankName(bank)}
+          accountName={detail ? cardName(detail.account) : bankName(bank)}
           counted={
             selected.source === 'entry' &&
             selected.amount > 0 &&

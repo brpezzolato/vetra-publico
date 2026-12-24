@@ -58,6 +58,7 @@ import { ExpenseEntryDialog } from '@/components/expense-entry-dialog';
 import { ExpenseDayList } from '@/components/expense-line';
 import { EntryDetails } from '@/components/entry-details';
 import { ExpenseAssistant } from '@/components/expense-assistant';
+import { useCardName } from '@/components/card-name';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import {
@@ -210,6 +211,7 @@ export function ExpenseLedger({
   /** Detalhe aberto ao chegar (`/financeiro?lancamento=<id>`). */
   openEntryId?: string;
 }) {
+  const cardName = useCardName();
   const supabase = useMemo(() => createClient(), []);
   const [entries, setEntries] = useState(initialEntries);
   const [cards, setCards] = useState(initialCards);
@@ -380,7 +382,7 @@ export function ExpenseLedger({
       (entry) =>
         !needle ||
         fold(
-          `${entry.description} ${entry.category} ${entry.account}`,
+          `${entry.description} ${entry.category} ${entry.account} ${cardName(entry.account)}`,
         ).includes(needle),
     )
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
@@ -454,8 +456,11 @@ export function ExpenseLedger({
     setCategory(null);
   }
 
-  // O arquivo leva só o que foi lançado: a prevista não é gasto ainda.
-  const exported = visible.filter((entry) => !entry.projected);
+  // O arquivo leva só o que foi lançado (a prevista não é gasto ainda), com o
+  // apelido do cartão, como na tela.
+  const exported = visible
+    .filter((entry) => !entry.projected)
+    .map((entry) => ({ ...entry, account: cardName(entry.account) }));
 
   async function exportContent(format: ExportFormat, filters: string[]) {
     if (format === 'csv') return expensesCsv(exported, cancelled);
@@ -475,7 +480,7 @@ export function ExpenseLedger({
       listStatus === 'all'
         ? ''
         : (STATUSES.find((option) => option.value === listStatus)?.label ?? ''),
-      activeMethod ?? '',
+      activeMethod ? cardName(activeMethod) : '',
       activeCategory ?? '',
     ];
     const name = exportFileName(
@@ -671,7 +676,7 @@ export function ExpenseLedger({
             <section className="mt-6 rounded-3xl border bg-card p-5 md:p-6 lg:col-start-1 lg:row-start-1 lg:mt-0">
               <p className="text-xs text-muted-foreground first-letter:uppercase">
                 {monthName(currentMonth)}
-                {activeMethod ? ` · ${activeMethod}` : ''}
+                {activeMethod ? ` · ${cardName(activeMethod)}` : ''}
               </p>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <p className="text-4xl font-semibold tracking-tight tabular-nums">
@@ -756,7 +761,7 @@ export function ExpenseLedger({
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Buscar gastos"
                   aria-label="Buscar gastos"
-                  className="h-11 rounded-2xl pr-10 pl-10"
+                  className="h-11 pr-10 pl-10"
                 />
                 {query && (
                   <Button
@@ -816,7 +821,7 @@ export function ExpenseLedger({
                         />
                       }
                     >
-                      {account}
+                      {cardName(account)}
                     </CardRow>
                   ))}
                 </fieldset>

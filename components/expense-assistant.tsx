@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { resolveCardBank, type PaymentCard } from '@/lib/payment-cards';
 import { money } from '@/lib/money';
@@ -365,7 +366,7 @@ export function ExpenseAssistant({
                       </p>
                     </div>
                     <p className="mt-1 truncate text-xs text-muted-foreground">
-                      {p.a.account}
+                      <CardName account={p.a.account} />
                     </p>
                   </div>
                 </div>

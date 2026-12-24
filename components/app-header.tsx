@@ -186,6 +186,7 @@ export function AppHeader({
     const { error } = await createClient().auth.signOut();
     if (!error) {
       localStorage.removeItem('vetra:dashboard-cache');
+      localStorage.removeItem('vetra:card-nicknames');
       sessionStorage.removeItem(BANK_MENU_CACHE_KEY);
       router.replace('/auth');
     }

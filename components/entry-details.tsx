@@ -8,6 +8,7 @@ import type { PaymentCard, PaymentMethodId } from '@/lib/payment-cards';
 import { resolvePaymentMethod } from '@/lib/payment-cards';
 import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
 import { createClient } from '@/lib/supabase/client';
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { DateInput } from '@/components/date-input';
 import { Button } from '@/components/ui/button';
@@ -299,7 +300,7 @@ export function EntryDetails({
                       <span className="flex min-w-0 items-center gap-2">
                         <PaymentCardIcon bankId={selectedPayment.bankId} />
                         <span className="truncate">
-                          {selectedPayment.account}
+                          <CardName account={selectedPayment.account} />
                         </span>
                       </span>
                     ) : (
@@ -315,7 +316,9 @@ export function EntryDetails({
                     {paymentOptions.map((option) => (
                       <SelectItem key={option.account} value={option.account}>
                         <PaymentCardIcon bankId={option.bankId} />
-                        <span className="truncate">{option.account}</span>
+                        <span className="truncate">
+                          <CardName account={option.account} />
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>

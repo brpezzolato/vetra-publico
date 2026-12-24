@@ -57,6 +57,8 @@ export type AccountMovement = {
 export function accountMovements(
   account: string,
   { entries, transfers, payments, vaultMovements }: AccountInputs,
+  /** Nome de exibição da outra conta (apelido). */
+  cardName = (name: string) => name,
 ): AccountMovement[] {
   const rows: AccountMovement[] = [];
   for (const entry of entries)
@@ -78,7 +80,7 @@ export function accountMovements(
         id: `${item.id}:out`,
         at: item.occurred_at,
         amount: new Decimal(item.amount).negated(),
-        description: `Transferência para ${item.to_account}`,
+        description: `Transferência para ${cardName(item.to_account)}`,
         category: null,
         kind: 'transfer',
       });
@@ -87,7 +89,7 @@ export function accountMovements(
         id: `${item.id}:in`,
         at: item.occurred_at,
         amount: new Decimal(item.amount),
-        description: `Transferência de ${item.from_account}`,
+        description: `Transferência de ${cardName(item.from_account)}`,
         category: null,
         kind: 'transfer',
       });
@@ -98,7 +100,7 @@ export function accountMovements(
         id: payment.id,
         at: payment.paid_at,
         amount: new Decimal(payment.amount).negated(),
-        description: `Fatura ${payment.account}`,
+        description: `Fatura ${cardName(payment.account)}`,
         category: null,
         kind: 'invoice',
       });

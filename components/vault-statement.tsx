@@ -23,6 +23,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useCardName } from '@/components/card-name';
 import { Private } from '@/components/private-value';
 import { money } from '@/lib/money';
 
@@ -114,6 +115,7 @@ export function Movement({
   transaction: TransactionRow;
   onDelete: (id: string) => void | Promise<unknown>;
 }) {
+  const cardName = useCardName();
   const meta =
     transaction.kind === 'deposit'
       ? { label: 'Dinheiro reservado', icon: <PiggyBankIcon /> }
@@ -146,7 +148,7 @@ export function Movement({
         {transaction.account && (
           <StatementDetail
             label={transaction.kind === 'withdrawal' ? 'Foi para' : 'Saiu de'}
-            value={transaction.account}
+            value={cardName(transaction.account)}
           />
         )}
         <StatementDetail

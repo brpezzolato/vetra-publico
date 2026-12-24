@@ -6,6 +6,7 @@ import { Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { AccountSelect } from '@/components/account-select';
 import { AddBankDialog } from '@/components/bank-dialogs';
+import { useCardName } from '@/components/card-name';
 import { DateInput } from '@/components/date-input';
 import { Private } from '@/components/private-value';
 import { TimeInput } from '@/components/time-input';
@@ -105,6 +106,7 @@ export function ExpenseEntryDialog({
     recurringId?: string;
   };
 }) {
+  const cardName = useCardName();
   const supabase = useMemo(() => createClient(), []);
   // Um banco cadastrado aqui dentro entra na lista na hora.
   const [known, setKnown] = useState(cards);
@@ -486,8 +488,9 @@ export function ExpenseEntryDialog({
                 </div>
                 {beforeBalance && (
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    É de antes do saldo que você informou em {selected?.account}
-                    : entra no extrato, mas o saldo não muda.
+                    É de antes do saldo que você informou em{' '}
+                    {selected && cardName(selected.account)}: entra no extrato,
+                    mas o saldo não muda.
                   </p>
                 )}
               </div>

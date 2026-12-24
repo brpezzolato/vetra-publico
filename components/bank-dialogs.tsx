@@ -3,6 +3,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
 import { BrandPicker } from '@/components/brand-picker';
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import {
   AlertDialog,
@@ -41,6 +42,7 @@ import { freeName, openingDay } from '@/lib/manual-cards';
 import { refreshWidgetsOnce } from '@/lib/manual-refresh';
 import { maskMoney, moneyField, moneyOf } from '@/lib/money-input';
 import { isCreditCard, type PaymentCard } from '@/lib/payment-cards';
+import { NICKNAME_MAX, nicknameError, setNickname } from '@/lib/card-nicknames';
 import { createClient } from '@/lib/supabase/client';
 import { sessionUser } from '@/lib/supabase/session-user';
 
@@ -473,8 +475,8 @@ export function AdjustBalanceDialog({
           <DialogHeader>
             <DialogTitle>Ajustar saldo</DialogTitle>
             <DialogDescription>
-              Digite o saldo que o app mostra agora para {account}. O extrato
-              não muda.
+              Digite o saldo que o app mostra agora para{' '}
+              <CardName account={account} />. O extrato não muda.
             </DialogDescription>
           </DialogHeader>
           <div className="my-5">
@@ -504,11 +506,14 @@ export function AdjustBalanceDialog({
 /** Editar ou remover uma conta ou um cartão já cadastrado. */
 export function EditBankDialog({
   card,
+  cards,
   cycle,
   onClose,
   onSaved,
 }: {
   card: PaymentCard;
+  /** Todos os cadastrados, para o apelido não repetir nome. */
+  cards: PaymentCard[];
   cycle?: CardCycle;
   onClose: () => void;
   onSaved?: () => void | Promise<unknown>;
@@ -519,6 +524,7 @@ export function EditBankDialog({
   const [bank, setBank] = useState<BankId>(card.bank_id);
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState(card.account);
+  const [nickname, setNicknameDraft] = useState(card.nickname ?? '');
   const [draft, setDraft] = useState<CardDraft>({
     closing: cycle ? String(cycle.closing_day) : '',
     due: cycle ? String(cycle.due_day) : '',
@@ -544,6 +550,11 @@ export function EditBankDialog({
     const due = dayOf(draft.due);
     if (credit && (!closing || !due))
       return setError('Informe o vencimento e o fechamento, de 1 a 31.');
+    const nicknameProblem =
+      nicknameError(nickname, card.account, cards) ??
+      (next !== card.account ? nicknameError(next, card.account, cards) : null);
+    if (nicknameProblem) return setError(nicknameProblem);
+    const savedNickname = nickname.trim() || null;
     setBusy(true);
     setError('');
     const client = createClient();
@@ -561,18 +572,30 @@ export function EditBankDialog({
           .update({ bank_id: bank, ...(benefit && { benefit }) })
           .eq('user_id', card.user_id)
           .eq('account', card.account);
+    const named = saved.error
+      ? null
+      : await client
+          .from('payment_cards')
+          .update({ nickname: savedNickname })
+          .eq('user_id', card.user_id)
+          .eq('account', card.account);
+    if (named && !named.error) setNickname(card.account, savedNickname);
     const renamed =
-      !saved.error && next !== card.account
+      !saved.error && !named?.error && next !== card.account
         ? await client.rpc('rename_account', {
             p_old: card.account,
             p_new: next,
           })
         : null;
-    const problem = saved.error ?? renamed?.error ?? null;
+    const problem = saved.error ?? named?.error ?? renamed?.error ?? null;
     if (problem) {
       setError(failure(problem, 'Não foi possível salvar. Tente de novo.'));
       setBusy(false);
       return;
+    }
+    if (renamed) {
+      setNickname(card.account, null);
+      setNickname(next, savedNickname);
     }
     await finish();
   }
@@ -588,6 +611,7 @@ export function EditBankDialog({
       setBusy(false);
       return;
     }
+    setNickname(card.account, null);
     await finish();
   }
 
@@ -652,6 +676,25 @@ export function EditBankDialog({
                     className="h-11"
                   />
                 </div>
+                <div className="grid gap-2">
+                  <label htmlFor="edit-bank-nickname">Apelido (opcional)</label>
+                  <Input
+                    id="edit-bank-nickname"
+                    maxLength={NICKNAME_MAX}
+                    autoComplete="off"
+                    value={nickname}
+                    onChange={(event) => setNicknameDraft(event.target.value)}
+                    placeholder="Ex.: Do dia a dia"
+                    aria-describedby="edit-bank-nickname-help"
+                  />
+                  <p
+                    id="edit-bank-nickname-help"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Aparece no lugar do nome em todo o app. Deixe vazio para
+                    voltar ao nome original.
+                  </p>
+                </div>
                 {benefit && (
                   <div className="grid gap-2">
                     <label htmlFor="edit-benefit">Tipo do benefício</label>
@@ -708,7 +751,9 @@ export function EditBankDialog({
       >
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Remover {card.account}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Remover <CardName account={card.account} />?
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {credit
                 ? 'O cartão sai das Faturas. As compras já lançadas continuam em Gastos.'

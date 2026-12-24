@@ -10,6 +10,7 @@ import {
 import { fetchBalances, type Balances } from '@/components/account-balances';
 import { AddBenefitDialog } from '@/components/benefit-dialogs';
 import { GroupedRow, GroupedSection } from '@/components/grouped-list';
+import { CardName, useCardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,7 @@ export function BankSettings({
   onChanged?: () => void | Promise<unknown>;
 }) {
   const client = useMemo(() => createClient(), []);
+  const cardName = useCardName();
   const [cards, setCards] = useState<PaymentCard[] | null>(null);
   const [cycles, setCycles] = useState<CardCycle[]>([]);
   const [balances, setBalances] = useState<Balances | null>(null);
@@ -88,7 +90,7 @@ export function BankSettings({
       onClick={() => setEditing(card)}
       className="block w-full truncate text-left after:absolute after:inset-0 after:content-['']"
     >
-      {card.account}
+      <CardName account={card.account} />
     </button>
   );
 
@@ -142,7 +144,7 @@ export function BankSettings({
                         size="sm"
                         variant="glass-quiet"
                         className="relative z-10"
-                        aria-label={`Ajustar o saldo de ${card.account}`}
+                        aria-label={`Ajustar o saldo de ${cardName(card.account)}`}
                         onClick={() => setAdjusting(card.account)}
                       >
                         Ajustar
@@ -211,7 +213,7 @@ export function BankSettings({
                         size="sm"
                         variant="glass-quiet"
                         className="relative z-10"
-                        aria-label={`Ajustar o saldo de ${card.account}`}
+                        aria-label={`Ajustar o saldo de ${cardName(card.account)}`}
                         onClick={() => setAdjusting(card.account)}
                       >
                         Ajustar
@@ -243,6 +245,7 @@ export function BankSettings({
         <EditBankDialog
           key={editing.account}
           card={editing}
+          cards={cards}
           cycle={cycleOf(editing.account)}
           onClose={() => setEditing(null)}
           onSaved={changed}

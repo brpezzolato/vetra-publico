@@ -9,6 +9,7 @@ import { NavigationBackButton } from '@/components/navigation-back-button';
 import Link from '@/components/navigation-link';
 import { InvoicePayment } from '@/components/invoice-payment';
 import { InvoiceOverview } from '@/components/invoice-overview';
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -50,7 +51,7 @@ function PendingCardPanel({
         <PaymentCardIcon bankId={card.bank_id} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">
-            {card.account}
+            <CardName account={card.account} />
           </span>
           <span className="block text-xs text-muted-foreground">
             Sem fatura ainda

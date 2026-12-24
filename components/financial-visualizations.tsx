@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
+import { useCardName } from '@/components/card-name';
 import { Private } from '@/components/private-value';
 import {
   Select,
@@ -50,6 +51,7 @@ export function FinancialVisualizations({
   entries: FinancialEntry[];
   cards: PaymentCard[];
 }) {
+  const cardName = useCardName();
   const router = useRouter();
   const months = useMemo(() => availableMonths(entries), [entries]);
   const years = useMemo(() => availableYears(entries), [entries]);
@@ -170,7 +172,7 @@ export function FinancialVisualizations({
           >
             <BarList
               items={data.accounts.map((item) => ({
-                name: item.name,
+                name: cardName(item.name),
                 value: item.total,
                 detail: `${percent(item.share)}% · ${item.count} ${item.count === 1 ? 'compra' : 'compras'}`,
                 // Brand colour, always with the name beside it.

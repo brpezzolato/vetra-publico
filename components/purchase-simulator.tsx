@@ -20,6 +20,7 @@ import {
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import { DateInput } from '@/components/date-input';
+import { CardName, useCardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -90,6 +91,7 @@ export function PurchaseSimulator({
   subscriptions: RecurringExpense[];
   initialError: string;
 }) {
+  const cardName = useCardName();
   const router = useRouter();
   const settled = useSettled();
   const orderedCards = useMemo(
@@ -296,7 +298,11 @@ export function PurchaseSimulator({
                   id="simulation-card"
                   className="max-w-[58vw] min-w-0 overflow-hidden sm:max-w-72"
                 >
-                  <SelectValue placeholder="Escolha um cartão" />
+                  <SelectValue>
+                    {(value: string) =>
+                      value ? cardName(value) : 'Escolha um cartão'
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent
                   align="end"
@@ -305,7 +311,9 @@ export function PurchaseSimulator({
                   {orderedCards.map((card) => (
                     <SelectItem key={card.account} value={card.account}>
                       <PaymentCardIcon bankId={card.bank_id} />
-                      <span className="truncate">{card.account}</span>
+                      <span className="truncate">
+                        <CardName account={card.account} />
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -420,7 +428,7 @@ export function PurchaseSimulator({
           title="Em quais faturas cai"
           footer={
             selectedCard
-              ? `Pelo fechamento e vencimento do cartão ${selectedCard.account}.`
+              ? `Pelo fechamento e vencimento do cartão ${cardName(selectedCard.account)}.`
               : 'Fechamento e vencimento do cartão selecionado.'
           }
         >

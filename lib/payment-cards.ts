@@ -20,6 +20,8 @@ export type PaymentCard = {
   user_id: string;
   account: string;
   bank_id: CardBankId;
+  /** Só para exibição (lib/card-nicknames.ts); a chave é `account`. */
+  nickname?: string | null;
   kind: 'credit' | 'account';
   /** Vale-refeição e afins (lib/benefits.ts); vazio na conta comum. */
   benefit?: BenefitType | null;

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
+import { CardName } from '@/components/card-name';
 import { DateInput } from '@/components/date-input';
 import { AccountSelect } from '@/components/account-select';
 import { AddBankDialog } from '@/components/bank-dialogs';
@@ -825,7 +826,8 @@ function ChargesDialog({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{entry.description}</p>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          {displayDate(saoDate(entry.occurred_at))} · {entry.account}
+          {displayDate(saoDate(entry.occurred_at))} ·{' '}
+          <CardName account={entry.account} />
         </p>
       </div>
       <span className="shrink-0 text-sm tabular-nums">

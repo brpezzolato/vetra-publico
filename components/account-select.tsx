@@ -1,5 +1,6 @@
 'use client';
 
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import {
   Select,
@@ -36,7 +37,9 @@ export function AccountSelect({
         {selected ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             <PaymentCardIcon bankId={selected.bankId} size="sm" />
-            <span className="truncate">{selected.account}</span>
+            <span className="truncate">
+              <CardName account={selected.account} />
+            </span>
           </span>
         ) : (
           <SelectValue placeholder={placeholder} />
@@ -50,7 +53,9 @@ export function AccountSelect({
         {options.map((option) => (
           <SelectItem key={option.account} value={option.account}>
             <PaymentCardIcon bankId={option.bankId} size="sm" />
-            <span className="truncate">{option.account}</span>
+            <span className="truncate">
+              <CardName account={option.account} />
+            </span>
           </SelectItem>
         ))}
       </SelectContent>

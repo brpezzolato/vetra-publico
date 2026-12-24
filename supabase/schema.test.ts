@@ -51,6 +51,12 @@ beforeAll(async () => {
   );
   await db.exec(daily);
   await db.exec(daily);
+  const nickname = readFileSync(
+    'supabase/migrations/0005_apelido_dos_cartoes.sql',
+    'utf8',
+  );
+  await db.exec(nickname);
+  await db.exec(nickname);
   await as(ANA);
   await db.exec(`
     select save_card('Nubank', 'nubank', 1, 8, 5000);
@@ -182,6 +188,24 @@ describe('banco de dados', () => {
     await expect(
       rows(`select save_card('Conta Inter', 'inter', 1, 8, null)`),
     ).rejects.toThrow(/Já existe/);
+  });
+
+  it('apelido: de 1 a 40 letras, sem espaço nas pontas, e segue o cartão', async () => {
+    await as(ANA);
+    for (const bad of ['', ' Meu', 'a'.repeat(41)])
+      await expect(
+        rows(
+          `update payment_cards set nickname = $1 where account = 'Nubank'`,
+          [bad],
+        ),
+      ).rejects.toThrow(/nickname/);
+    await db.exec(
+      `update payment_cards set nickname = 'Do dia a dia' where account = 'Nubank';
+       select save_card('Nubank', 'nubank', 1, 8, 5000);`,
+    );
+    expect(
+      await rows(`select nickname from payment_cards where account = 'Nubank'`),
+    ).toEqual([{ nickname: 'Do dia a dia' }]);
   });
 
   it('renomear leva tudo junto', async () => {

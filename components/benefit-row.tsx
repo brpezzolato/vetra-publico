@@ -1,4 +1,5 @@
 import Link from '@/components/navigation-link';
+import { useCardName } from '@/components/card-name';
 import { GroupedRow } from '@/components/grouped-list';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
@@ -10,17 +11,20 @@ import { money } from '@/lib/money';
 /** Um saldo de benefício na home; a linha toda abre a tela da empresa. */
 export function BenefitRow({ benefit }: { benefit: BenefitBalance }) {
   const { key, bank, type, balance, group, today } = benefit;
+  const name = useCardName()(key);
   return (
     <GroupedRow
       icon={<PaymentCardIcon bankId={bank} size="row" />}
       title={
         <Link
           href={`/beneficios?empresa=${encodeURIComponent(group)}`}
-          aria-label={`${key}: abrir benefício`}
+          aria-label={`${name}: abrir benefício`}
           className="block truncate after:absolute after:inset-0 after:content-['']"
         >
           {/* Fora do acervo, o nome da conta diz mais que "Outro". */}
-          {bank === 'other' ? key : `${bankName(bank)} ${benefitName(type)}`}
+          {name !== key || bank === 'other'
+            ? name
+            : `${bankName(bank)} ${benefitName(type)}`}
         </Link>
       }
       subtitle={

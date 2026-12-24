@@ -7,6 +7,7 @@
 
 import { useMemo, type ReactNode } from 'react';
 import Decimal from 'decimal.js';
+import { CardName, useCardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import {
@@ -58,7 +59,7 @@ function CardRow({
       <PaymentCardIcon bankId={card.bank_id} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[0.9375rem] font-medium">
-          {card.account}
+          <CardName account={card.account} />
         </span>
         <span className="mt-0.5 block text-[0.8125rem] text-muted-foreground">
           {detail}
@@ -91,6 +92,7 @@ export function InvoiceOverview({
   limits: CardLimit[];
   onOpen: (account: string) => void;
 }) {
+  const cardName = useCardName();
   const today = saoDate(new Date());
   // Sempre da maior fatura atual para a menor.
   const sorted = [...cards].sort((a, b) =>
@@ -180,7 +182,7 @@ export function InvoiceOverview({
               <button
                 key={entry.id}
                 type="button"
-                aria-label={`${entry.description}: abrir a fatura de ${card.account}`}
+                aria-label={`${entry.description}: abrir a fatura de ${cardName(card.account)}`}
                 onClick={() => onOpen(card.account)}
                 className={`${ROW} min-h-14 py-3`}
               >
@@ -189,7 +191,8 @@ export function InvoiceOverview({
                     {entry.description}
                   </span>
                   <span className="mt-0.5 block truncate text-[0.8125rem] text-muted-foreground">
-                    {day === today ? 'Hoje' : dayMonth(day)} · {card.account}
+                    {day === today ? 'Hoje' : dayMonth(day)} ·{' '}
+                    {cardName(card.account)}
                     {entry.installment_number && entry.installment_total
                       ? ` · ${entry.installment_number}/${entry.installment_total}`
                       : ''}

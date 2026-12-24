@@ -4,6 +4,7 @@ import { sessionUser } from '@/lib/supabase/session-user';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Decimal from 'decimal.js';
 import Link from '@/components/navigation-link';
+import { CardName, useCardName } from '@/components/card-name';
 import { Private } from '@/components/private-value';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -112,6 +113,7 @@ const sameBalances = (a: Balances | null, b: Balances) =>
   a !== null && JSON.stringify(a) === JSON.stringify(b);
 
 export function AccountBalances() {
+  const cardName = useCardName();
   const [adding, setAdding] = useState<PaymentCard[] | null>(null);
   const [balances, setBalances] = useState<Balances | null>(() => lastBalances);
   const [failed, setFailed] = useState(false);
@@ -320,7 +322,7 @@ export function AccountBalances() {
             {/* Cada saldo abre o extrato da conta. */}
             <Link
               href={`/bancos/${account.bank}?conta=${encodeURIComponent(account.key)}`}
-              aria-label={`${account.key}: abrir extrato`}
+              aria-label={`${cardName(account.key)}: abrir extrato`}
               className="flex h-12 items-center gap-2.5 rounded-full border bg-card py-1.5 pr-4 pl-1.5 shadow-xs transition-[background-color,transform] hover:bg-muted/50 active:scale-[0.97]"
             >
               <PaymentCardIcon bankId={account.bank} size="pill" />
@@ -462,6 +464,7 @@ function SpendingRoom({
   /** Fileira de bancos, dentro do cartão. */
   pills: ReactNode;
 }) {
+  const cardName = useCardName();
   const [configuring, setConfiguring] = useState(false);
   const out = (kind: Exclusion['kind'], key: string) =>
     excluded.some((item) => item.kind === kind && item.key === key);
@@ -490,19 +493,19 @@ function SpendingRoom({
   }[] = [
     ...chosenAccounts.map((account) => ({
       id: `account-${account.key}`,
-      label: `Conta ${account.key}`,
+      label: `Conta ${cardName(account.key)}`,
       colour: barColour(account.bank, 'balance'),
       value: new Decimal(account.balance),
     })),
     ...chosenBenefits.map((benefit) => ({
       id: `benefit-${benefit.key}`,
-      label: benefit.key,
+      label: cardName(benefit.key),
       colour: barColour(benefit.bank, 'balance'),
       value: new Decimal(benefit.balance),
     })),
     ...chosenCards.map((card) => ({
       id: `card-${card.key}`,
-      label: card.key,
+      label: cardName(card.key),
       colour: barColour(card.bank, 'limit'),
       value: new Decimal(card.available),
       limit: card.limit,
@@ -834,7 +837,9 @@ function SpendingRoom({
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <PaymentCardIcon bankId={account.bank} size="xs" />
-                          <span className="truncate">{account.key}</span>
+                          <span className="truncate">
+                            <CardName account={account.key} />
+                          </span>
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           <Private>{money(account.balance)}</Private>
@@ -873,7 +878,9 @@ function SpendingRoom({
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <PaymentCardIcon bankId={benefit.bank} size="xs" />
-                          <span className="truncate">{benefit.key}</span>
+                          <span className="truncate">
+                            <CardName account={benefit.key} />
+                          </span>
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           <Private>{money(benefit.balance)}</Private>
@@ -909,7 +916,9 @@ function SpendingRoom({
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <PaymentCardIcon bankId={card.bank} size="xs" />
-                          <span className="truncate">{card.key}</span>
+                          <span className="truncate">
+                            <CardName account={card.key} />
+                          </span>
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           <Private>{money(card.available)}</Private> de{' '}

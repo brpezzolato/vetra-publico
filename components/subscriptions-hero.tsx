@@ -2,6 +2,7 @@
 
 import { CircleAlert, CircleCheck, Clock, PiggyBank } from 'lucide-react';
 import { SubscriptionsShortfall } from '@/components/subscriptions-shortfall';
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { money } from '@/lib/money';
@@ -120,7 +121,9 @@ export function SubscriptionsHero({
               <li key={row.account} className="flex items-center gap-3">
                 <PaymentCardIcon bankId={resolveCardBank(row.account, cards)} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{row.account}</p>
+                  <p className="truncate text-sm font-medium">
+                    <CardName account={row.account} />
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {row.count} a pagar · <Private>{money(row.all)}</Private> no
                     mês
@@ -138,7 +141,9 @@ export function SubscriptionsHero({
               >
                 <PaymentCardIcon bankId={resolveCardBank(row.account, cards)} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{row.account}</p>
+                  <p className="truncate text-sm font-medium">
+                    <CardName account={row.account} />
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     Tudo pago · <Private>{money(row.all)}</Private> no mês
                   </p>

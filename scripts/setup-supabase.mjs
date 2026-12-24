@@ -80,6 +80,8 @@ try {
   console.log('Limpar meus dados: pronto.');
   await sql(file('supabase/migrations/0004_beneficio_no_valor_do_dia.sql'));
   console.log('Benefício no valor do dia: pronto.');
+  await sql(file('supabase/migrations/0005_apelido_dos_cartoes.sql'));
+  console.log('Apelido dos cartões: pronto.');
 
   const auth = {
     mailer_autoconfirm: false,

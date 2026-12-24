@@ -7,6 +7,7 @@ import Decimal from 'decimal.js';
 import { CheckCircle2, Plus, TriangleAlert } from 'lucide-react';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
+import { CardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
@@ -454,7 +455,7 @@ export function VaultCoverage({
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm font-medium leading-snug break-words">
-                              {card.account}
+                              <CardName account={card.account} />
                             </span>
                             <span className="block text-xs text-muted-foreground">
                               {current.settled

@@ -17,6 +17,7 @@ import {
 import { AppHeader } from '@/components/app-header';
 import { GroupedRow, GroupedSection, RowIcon } from '@/components/grouped-list';
 import { NavigationBackButton } from '@/components/navigation-back-button';
+import { CardName } from '@/components/card-name';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -810,7 +811,9 @@ export function MonthlyRecapView({
                     key={account.name}
                     title={
                       <span className="flex items-baseline justify-between gap-3">
-                        <span className="min-w-0 truncate">{account.name}</span>
+                        <span className="min-w-0 truncate">
+                          <CardName account={account.name} />
+                        </span>
                         <span className="shrink-0 font-semibold tabular-nums">
                           <Private>{money(account.total)}</Private>
                         </span>
