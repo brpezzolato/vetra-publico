@@ -192,4 +192,21 @@ describe('saldo do banco lido antes dos últimos movimentos do dia', () => {
       ),
     ).toBe('0.00');
   });
+
+  it('saque pequeno depois de conferir o saldo não vira rendimento', () => {
+    const withdrawals = [
+      movement('withdrawal', '69', '2026-12-24T16:08:12Z'),
+      movement('withdrawal', '20', '2026-12-25T01:19:17Z'),
+    ];
+    const shift = (residual: string) =>
+      lateMovementsShift(
+        new Decimal(residual),
+        withdrawals,
+        new Decimal('30'),
+      ).toFixed(2);
+    expect(shift('20.02')).toBe('-20.00');
+    // Rendimento de verdade, ou diferença que nenhum saque explica.
+    expect(shift('0.74')).toBe('0.00');
+    expect(shift('12')).toBe('0.00');
+  });
 });

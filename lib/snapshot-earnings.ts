@@ -84,7 +84,10 @@ export function lateMovementsShift(
   dayMovements: Pick<TransactionRow, 'kind' | 'amount'>[],
   limit: Decimal,
 ) {
-  if (residual.abs().lte(limit)) return new Decimal(0);
+  // Dentro do limite pode ser rendimento mesmo: só ajusta se um movimento do
+  // dia explicar quase toda a diferença (saldo conferido antes do saque).
+  const plausible = residual.abs().lte(limit);
+  if (plausible && residual.abs().lt(1)) return new Decimal(0);
   let shift = new Decimal(0);
   let best = { shift, gap: residual.abs() };
   for (const movement of [...dayMovements].reverse()) {
@@ -96,7 +99,8 @@ export function lateMovementsShift(
     const gap = residual.plus(shift).abs();
     if (gap.lt(best.gap)) best = { shift, gap };
   }
-  return best.gap.lte(limit) ? best.shift : new Decimal(0);
+  const accepted = plausible ? residual.abs().mul('.1') : limit;
+  return best.gap.lte(accepted) ? best.shift : new Decimal(0);
 }
 
 type Point = {

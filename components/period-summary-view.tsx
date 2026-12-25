@@ -42,7 +42,7 @@ import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import type { FinancialEntry } from '@/lib/financial-tracker';
 import { type PaymentCard } from '@/lib/payment-cards';
-import { calculatePortfolio } from '@/lib/portfolio';
+import { calculatePortfolio, yieldOnly } from '@/lib/portfolio';
 import { useVaultData } from '@/lib/use-vault-data';
 import { daySummary, monthLabel, monthSummary } from '@/lib/period-summary';
 import { money } from '@/lib/money';
@@ -239,9 +239,7 @@ export function PeriodSummaryView({
     const portfolio = calculatePortfolio(banks, rates);
     const perVault = portfolio.results.map(({ bank, result }) => ({
       name: bank.name,
-      net: result.earnings
-        .filter((entry) => entry.date === day)
-        .reduce((sum, entry) => sum.plus(entry.netAmount), new Decimal(0)),
+      net: yieldOnly(result.earnings, day, day),
       estimated: result.estimatedDates.includes(day),
     }));
     return {
