@@ -2,7 +2,6 @@
 
 import { dateFormat } from '@/lib/intl-cache';
 import { useMemo, useRef, useState } from 'react';
-import Decimal from 'decimal.js';
 import {
   CalendarCheck,
   CalendarDays,
@@ -44,6 +43,7 @@ import type { FinancialEntry } from '@/lib/financial-tracker';
 import { type PaymentCard } from '@/lib/payment-cards';
 import { calculatePortfolio, yieldOnly } from '@/lib/portfolio';
 import { useVaultData } from '@/lib/use-vault-data';
+import { vaultDay } from '@/lib/vault-day';
 import { daySummary, monthLabel, monthSummary } from '@/lib/period-summary';
 import { money } from '@/lib/money';
 import {
@@ -239,11 +239,12 @@ export function PeriodSummaryView({
     const portfolio = calculatePortfolio(banks, rates);
     const perVault = portfolio.results.map(({ bank, result }) => ({
       name: bank.name,
+      transactions: bank.transactions,
       net: yieldOnly(result.earnings, day, day),
       estimated: result.estimatedDates.includes(day),
     }));
     return {
-      total: perVault.reduce((sum, item) => sum.plus(item.net), new Decimal(0)),
+      ...vaultDay(perVault, day),
       perVault,
       estimated: perVault.some((item) => item.estimated),
     };
@@ -407,15 +408,22 @@ export function PeriodSummaryView({
                   tone={Number(dayView.spent) > 0 ? 'negative' : 'default'}
                   stats={[
                     {
-                      label: 'Cofrinhos renderam',
+                      label: vaultYield?.reason
+                        ? 'Cofrinhos no dia'
+                        : 'Cofrinhos renderam',
                       value: vaultYield
-                        ? `+${money(vaultYield.total)}`
+                        ? vaultYield.value
                         : vaultsLoading || !settled
                           ? '…'
                           : '—',
-                      tone: vaultYield ? 'positive' : 'default',
+                      tone: !vaultYield
+                        ? 'default'
+                        : vaultYield.total.lt(0)
+                          ? 'negative'
+                          : 'positive',
                       hint: vaultYield
-                        ? vaultYield.perVault.map(vaultLabel).join(' · ') +
+                        ? (vaultYield.reason ??
+                            vaultYield.perVault.map(vaultLabel).join(' · ')) +
                           (vaultYield.estimated ? ' · estimativa' : '')
                         : vaultsLoading || !settled
                           ? 'Calculando…'
