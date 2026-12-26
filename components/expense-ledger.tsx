@@ -531,9 +531,23 @@ export function ExpenseLedger({
   }
 
   // Um mês da lista: total, quanto está fora das contas, dias e parcelas.
+  const creditAccounts = new Set(
+    cycles
+      .filter((cycle) => cycle.kind === 'credit')
+      .map((cycle) => cycle.account),
+  );
   const monthSection = ([month, items]: [string, FinancialEntry[]]) => {
     const counted = items.filter((entry) => !entry.excluded_from_totals);
     const hidden = items.filter((entry) => entry.excluded_from_totals);
+    const fullSum = (list: FinancialEntry[]) =>
+      list.reduce(
+        (total, entry) => total.plus(fullAmount(entry)),
+        new Decimal(0),
+      );
+    const onCard = hidden.filter((entry) => creditAccounts.has(entry.account));
+    const offCard = hidden.filter(
+      (entry) => !creditAccounts.has(entry.account),
+    );
     const daily = items.filter((entry) => !isInstallment(entry));
     const installments = items.filter(isInstallment);
     return (
@@ -557,12 +571,7 @@ export function ExpenseLedger({
                   <span className="sr-only">Fora das contas:</span>
                   <Private>
                     <span className="tabular-nums">
-                      {money(
-                        hidden.reduce(
-                          (total, entry) => total.plus(fullAmount(entry)),
-                          new Decimal(0),
-                        ),
-                      )}
+                      {money(fullSum(hidden))}
                     </span>
                   </Private>
                 </span>{' '}
@@ -571,6 +580,22 @@ export function ExpenseLedger({
             · {items.length} {items.length === 1 ? 'gasto' : 'gastos'}
           </p>
         </div>
+        {/* O que saiu fora dos cartões não entra em fatura nenhuma: separado,
+            o total do filtro não parece ser o das faturas. */}
+        {listStatus === 'excluded' && offCard.length > 0 && (
+          <p className="mt-1 px-1 text-xs text-muted-foreground">
+            <Private>
+              <span className="tabular-nums">{money(fullSum(onCard))}</span>
+            </Private>{' '}
+            nos cartões ·{' '}
+            <Private>
+              <span className="tabular-nums">{money(fullSum(offCard))}</span>
+            </Private>{' '}
+            {offCard.every((entry) => entry.account === 'Pix')
+              ? 'no Pix'
+              : 'fora dos cartões'}
+          </p>
+        )}
         <div className="mt-2 rounded-3xl border bg-card px-3 pb-2 md:px-4">
           {daily.length > 0 && (
             <ExpenseDayList
