@@ -301,8 +301,6 @@ export function AppHeader({
                 <Plus />
               </Button>
             )}
-            <NotificationCenter />
-            <PrivacyModeToggle className="vetra-glass-on-glass size-9" />
             <Button
               variant="ghost"
               size="icon"
@@ -318,6 +316,8 @@ export function AppHeader({
                 }
               />
             </Button>
+            <PrivacyModeToggle className="vetra-glass-on-glass size-9" />
+            <NotificationCenter />
           </div>
           <Sheet
             open={open}
