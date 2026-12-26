@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * Símbolo do Vetra: três barras crescentes, duas de vidro fosco e a última
- * sólida (prints da prévia; ver public/logos/SOURCES.md). `sm` para a barra
+ * sólida (geradas por scripts/build-vetra-mark.mjs). `sm` para a barra
  * do topo, `md` para o ícone; branca no escuro, invertida no claro.
  * `inverted` troca as duas.
  */

@@ -3,7 +3,9 @@
 ## Vetra
 
 Três barras crescentes, desenho próprio: `vetra-mark-*`, `vetra-favicon-*` e
-`vetra-icon-*`. A versão "light" é a mesma, invertida.
+`vetra-icon-*`, mais o símbolo de `public/og.png`. Todas saem de
+`node scripts/build-vetra-mark.mjs`; "light" é a do fundo claro. Mudou o
+desenho? Suba também o `?v=` dos ícones e o nome do cache em `public/sw.js`.
 
 ## `vetra-pig-ui.webp`
 
