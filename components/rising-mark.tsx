@@ -3,14 +3,14 @@
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import { VetraMark } from '@/components/vetra-mark';
 import { headerShowsIn } from '@/lib/loading-exit';
+import { SCREEN_ENTER_MS } from '@/lib/screen-transition';
 import { cn } from '@/lib/utils';
 
 /* Logo da barra do topo: a tela nasce com ela completa; as três barras descem
-   até um toquinho e sobem de novo, uma única vez, quando o app abre (ou a
-   página recarrega). Começar vazia parecia defeito. A barra remonta em cada
-   tela, e o esqueleto dá lugar à tela no meio do caminho: por isso o início
-   fica no módulo, e quem monta depois continua de onde estava.
-   CSS: `.vetra-rise*`. */
+   até um toquinho e sobem de novo. Toca ao abrir o app, em qualquer tela, e
+   toda vez que a home aparece. O início fica no
+   módulo: a barra remonta em cada tela, e quem monta no meio continua de onde
+   estava. CSS: `.vetra-rise*`. */
 
 /** Cada barra no desenho de 448: recorte à esquerda e à direita, e altura. */
 const BARS = [
@@ -23,52 +23,60 @@ const RISE_MS = 1180;
 const STAGGER_MS = 80;
 /** O que sobra de cada barra embaixo. */
 const STUB = 76;
+/** Na troca de tela, espera ela terminar de entrar. */
+const AFTER_ENTER_MS = SCREEN_ENTER_MS + 80;
 const percent = (value: number) => `${((value / 448) * 100).toFixed(3)}%`;
 
 let startedAt: number | null = null;
 const elapsed = () =>
   startedAt === null ? null : performance.now() - startedAt;
 
-export function RisingMark({ className }: { className?: string }) {
+export function RisingMark({
+  className,
+  still = false,
+}: {
+  className?: string;
+  still?: boolean;
+}) {
   // null: esperando o app aparecer; número: ms já decorridos ao montar
   // (negativo: falta esse tanto, e o atraso do CSS espera sozinho).
   const [offset, setOffset] = useState(elapsed);
 
-  // Layout effect: o Next guarda a tela anterior escondida e, na volta, a
-  // animação do CSS recomeçaria; aqui ela já volta parada.
+  // O Next guarda as telas escondidas: o efeito roda de novo quando a home
+  // volta, e é isso que repete a animação.
   useLayoutEffect(() => {
+    if (still) return;
     let timer = 0;
-    const finish = () => {
-      timer = window.setTimeout(
-        () => setOffset(RISE_MS),
-        Math.max(RISE_MS - (elapsed() ?? 0), 0),
-      );
+    const play = () => {
+      const now = elapsed() ?? 0;
+      setOffset(now);
+      timer = window.setTimeout(() => setOffset(RISE_MS), RISE_MS - now);
     };
-    if (startedAt !== null) {
-      finish();
-      return () => window.clearTimeout(timer);
-    }
-    // Espera o carregamento começar a sair, senão subia escondida.
     const start = () => {
-      const wait = startedAt === null ? headerShowsIn() : 0;
+      const now = elapsed();
+      if (now !== null && now < RISE_MS) return play();
+      // Já tocou: só a home repete.
+      if (now !== null && window.location.pathname !== '/')
+        return setOffset(RISE_MS);
+      // Espera o carregamento começar a sair, senão tocava escondida.
+      const wait = headerShowsIn();
       if (wait === null) {
         timer = window.setTimeout(start, 40);
         return;
       }
-      startedAt ??= performance.now() + wait;
-      setOffset(performance.now() - startedAt);
-      finish();
+      startedAt = performance.now() + (wait || AFTER_ENTER_MS);
+      play();
     };
     timer = window.setTimeout(start, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [still]);
 
   return (
     <span
       aria-hidden="true"
       className={cn(
         'vetra-rise relative inline-block shrink-0',
-        offset !== null && offset < RISE_MS && 'is-rising',
+        !still && offset !== null && offset < RISE_MS && 'is-rising',
         className,
       )}
     >

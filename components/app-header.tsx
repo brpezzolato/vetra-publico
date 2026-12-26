@@ -63,11 +63,14 @@ export function AppHeader({
   onRefresh,
   onSignOut,
   onAdd,
+  stillMark = false,
 }: {
   onRefresh: () => void | Promise<unknown>;
   onSignOut?: () => void;
   /** Mostra o "+" de registrar gasto. */
   onAdd?: () => void;
+  /** Logo parada: no esqueleto, quem anima é a tela que chega. */
+  stillMark?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
@@ -257,7 +260,7 @@ export function AppHeader({
           className="flex items-center gap-1.5"
         >
           {/* Símbolo do Vetra ao lado da palavra. */}
-          <RisingMark className="size-9 max-[359px]:size-7" />
+          <RisingMark className="size-9 max-[359px]:size-7" still={stillMark} />
           <span className="text-[1.75rem] leading-none font-semibold tracking-[-0.04em] max-[359px]:text-2xl">
             Vetra
           </span>
