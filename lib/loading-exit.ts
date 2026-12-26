@@ -36,10 +36,10 @@ export function loadingHidden() {
   return true;
 }
 
-/** Quando a barra do topo aparece na saída em andamento (performance.now()). */
+/** Quando a barra do topo está à vista na saída em andamento (performance.now()). */
 let headerShowsAt: number | null = null;
 
-/** Em quantos ms a barra do topo aparece: 0 se já está à vista, `null` se o
+/** Em quantos ms a barra do topo fica à vista: 0 se já está, `null` se o
  * carregamento ainda não começou a sair. */
 export function headerShowsIn() {
   if (mountedLoadings > 0) return null;
@@ -97,8 +97,8 @@ function whenScreenReady(done: (waited: boolean) => void) {
 /** Tempo para as barras terminarem de subir. */
 const SETTLE_MS = 280;
 const REVEAL_MS = 950;
-/** Pouco antes de o recorte alcançar o topo da tela e o véu sumir (78%). */
-const HEADER_AT = 0.68;
+/** O véu já sumiu e a barra do topo ficou inteira à vista por um instante. */
+const HEADER_AT = 1.1;
 
 /** As três barras em pixels da tela, para o recorte do véu. */
 function barsAt(rect: DOMRect) {

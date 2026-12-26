@@ -5,12 +5,11 @@ import { VetraMark } from '@/components/vetra-mark';
 import { headerShowsIn } from '@/lib/loading-exit';
 import { cn } from '@/lib/utils';
 
-/* Logo da barra do topo: as três barras sobem uma única vez, quando o app
-   abre (ou a página recarrega). A barra remonta em cada tela, e o esqueleto
-   dá lugar à tela no meio do caminho: por isso o início fica no módulo, e
-   quem monta depois continua de onde estava.
-   Começa junto com a chegada da barra do topo, e cada barra surge do
-   transparente: parada antes de subir, parecia defeito.
+/* Logo da barra do topo: a tela nasce com ela completa; as três barras descem
+   até um toquinho e sobem de novo, uma única vez, quando o app abre (ou a
+   página recarrega). Começar vazia parecia defeito. A barra remonta em cada
+   tela, e o esqueleto dá lugar à tela no meio do caminho: por isso o início
+   fica no módulo, e quem monta depois continua de onde estava.
    CSS: `.vetra-rise*`. */
 
 /** Cada barra no desenho de 448: recorte à esquerda e à direita, e altura. */
@@ -20,8 +19,10 @@ const BARS = [
   { left: 292, right: 0, height: 328 },
 ];
 /** Do começo da primeira barra ao fim da última. */
-const RISE_MS = 840;
-const STAGGER_MS = 90;
+const RISE_MS = 1180;
+const STAGGER_MS = 80;
+/** O que sobra de cada barra embaixo. */
+const STUB = 76;
 const percent = (value: number) => `${((value / 448) * 100).toFixed(3)}%`;
 
 let startedAt: number | null = null;
@@ -62,15 +63,12 @@ export function RisingMark({ className }: { className?: string }) {
     return () => window.clearTimeout(timer);
   }, []);
 
-  if (offset !== null && offset >= RISE_MS)
-    return <VetraMark className={className} />;
-
   return (
     <span
       aria-hidden="true"
       className={cn(
         'vetra-rise relative inline-block shrink-0',
-        offset !== null && 'is-rising',
+        offset !== null && offset < RISE_MS && 'is-rising',
         className,
       )}
     >
@@ -79,7 +77,7 @@ export function RisingMark({ className }: { className?: string }) {
           key={bar.height}
           className="absolute inset-0"
           style={{
-            // O chão das barras corta o que ainda não subiu.
+            // O chão das barras corta o que desceu.
             clipPath: `inset(0 ${percent(bar.right)} ${percent(64)} ${percent(bar.left)})`,
           }}
         >
@@ -87,7 +85,7 @@ export function RisingMark({ className }: { className?: string }) {
             className="vetra-rise-bar absolute inset-0"
             style={
               {
-                '--rise-from': percent(bar.height),
+                '--rise-drop': percent(bar.height - STUB),
                 '--rise-delay': `${Math.round(index * STAGGER_MS - (offset ?? 0))}ms`,
               } as CSSProperties
             }
