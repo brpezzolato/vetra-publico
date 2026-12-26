@@ -223,6 +223,51 @@ describe('calendário do mês', () => {
   });
 });
 
+describe('salário recebido fora do dia previsto', () => {
+  const salaryOf = (month: string, dates: string[]) =>
+    monthCalendar({
+      month,
+      today: '2026-12-25',
+      entries: dates.map((date) =>
+        entry(date, '1200.00', { entry_type: 'income', category: 'Salário' }),
+      ),
+      cards,
+      cycles,
+      payments: [],
+      subscriptions: [],
+    }).days.flatMap((day) =>
+      day.events.filter((event) => event.kind === 'salary'),
+    );
+
+  it('antecipado no Natal: aparece no dia em que caiu, sem outro previsto', () => {
+    expect(salaryOf('2026-12', ['2026-12-23T12:00:00Z'])).toEqual([
+      expect.objectContaining({
+        day: '2026-12-23',
+        amount: '1200.00',
+        settled: true,
+        estimated: false,
+        note: 'Recebido em 23/12',
+      }),
+    ]);
+  });
+
+  it('o de um mês não vale para o seguinte', () => {
+    expect(salaryOf('2026-12', ['2026-11-30T12:00:00Z'])).toEqual([
+      expect.objectContaining({ day: '2026-12-31', settled: false }),
+    ]);
+  });
+
+  it('caiu no dia 1º do mês seguinte: fica no dia previsto', () => {
+    expect(salaryOf('2026-11', ['2026-12-01T12:00:00Z'])).toEqual([
+      expect.objectContaining({
+        day: '2026-11-30',
+        settled: true,
+        note: 'Recebido em 01/12',
+      }),
+    ]);
+  });
+});
+
 describe('dias do salário e do adiantamento', () => {
   it('dia 15 no fim de semana vai para o dia útil anterior', () => {
     // 15/11/2026 é domingo e feriado; 14 é sábado.

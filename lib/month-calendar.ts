@@ -110,6 +110,14 @@ export function businessDayOnOrBefore(day: string) {
   return date;
 }
 
+/**
+ * Folga em volta do dia previsto para reconhecer o que já caiu. Larga antes:
+ * em dezembro o salário chega a sair na semana do Natal. Não passa de um mês
+ * somada à de depois, então um recebimento nunca vale para dois meses.
+ */
+const EARLY_DAYS = 15;
+const LATE_DAYS = 5;
+
 /** Dias previstos do salário e do adiantamento no mês. */
 export function incomeDays(month: string, schedule: IncomeSchedule) {
   const last = `${month}-${String(daysIn(month)).padStart(2, '0')}`;
@@ -339,10 +347,10 @@ export function monthCalendar({
     const ofKind = entries.filter(
       (entry) => entry.entry_type === 'income' && entry.category === title,
     );
-    // Já caiu: o que entrou com essa categoria perto do dia previsto.
+    // Já caiu: o que entrou com essa categoria em volta do dia previsto.
     const received = ofKind.filter((entry) => {
       const on = saoDate(entry.occurred_at);
-      return on >= shiftDay(day, -7) && on <= shiftDay(day, 5);
+      return on >= shiftDay(day, -EARLY_DAYS) && on <= shiftDay(day, LATE_DAYS);
     });
     const last = ofKind
       .filter((entry) => saoDate(entry.occurred_at) < day)
@@ -353,7 +361,8 @@ export function monthCalendar({
       .at(-1);
     events.push({
       kind,
-      day,
+      // Recebido fica no dia em que caiu; se foi em outro mês, no previsto.
+      day: receivedOn?.slice(0, 7) === month ? receivedOn : day,
       title,
       amount: received.length
         ? received
