@@ -207,6 +207,15 @@ html[data-theme-transition] [data-vetra-private] {
   }
 }
 
+/* Segurar o dedo numa imagem não abre o menu do iOS (salvar, copiar). As
+   imagens do app saem todas de vetra-mark.tsx e bank-logo.tsx. */
+.vetra-image {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Esconde a barra de rolagem nativa em tudo, sem mudar o comportamento.
    Regra global única; onde ajudar, use o ScrollArea do shadcn. */
 * {

@@ -28,14 +28,14 @@ export function VetraMark({
         alt=""
         fill
         unoptimized
-        className="hidden object-contain dark:block"
+        className="vetra-image hidden object-contain dark:block"
       />
       <Image
         src={inverted ? white : black}
         alt=""
         fill
         unoptimized
-        className="object-contain dark:hidden"
+        className="vetra-image object-contain dark:hidden"
       />
     </span>
   );

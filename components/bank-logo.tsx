@@ -28,7 +28,7 @@ export function BankLogo({
       unoptimized
       loading="eager"
       decoding="sync"
-      className={cn('object-contain', className, visibility)}
+      className={cn('vetra-image object-contain', className, visibility)}
     />
   );
   if (!light) return image(src);

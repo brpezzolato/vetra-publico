@@ -257,8 +257,8 @@ export function AppHeader({
           className="flex items-center gap-1.5"
         >
           {/* Símbolo do Vetra ao lado da palavra. */}
-          <VetraMark className="size-7" />
-          <span className="text-2xl font-semibold tracking-[-0.04em]">
+          <VetraMark className="size-9 max-[359px]:size-7" />
+          <span className="text-[1.75rem] leading-none font-semibold tracking-[-0.04em] max-[359px]:text-2xl">
             Vetra
           </span>
         </Link>
