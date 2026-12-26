@@ -36,19 +36,19 @@ export const metadata: Metadata = {
     // components/vetra-mark.tsx): branco na aba escura, preto na clara.
     icon: [
       {
-        url: '/logos/vetra-favicon-dark.png?v=7',
+        url: '/logos/vetra-favicon-dark.png?v=8',
         type: 'image/png',
         media: '(prefers-color-scheme: dark)',
       },
       {
-        url: '/logos/vetra-favicon-light.png?v=7',
+        url: '/logos/vetra-favicon-light.png?v=8',
         type: 'image/png',
         media: '(prefers-color-scheme: light)',
       },
-      { url: '/logos/vetra-icon-180.png?v=7', type: 'image/png' },
+      { url: '/logos/vetra-icon-180.png?v=8', type: 'image/png' },
     ],
-    shortcut: ['/logos/vetra-icon-180.png?v=7'],
-    apple: [{ url: '/logos/vetra-icon-180.png?v=7', type: 'image/png' }],
+    shortcut: ['/logos/vetra-icon-180.png?v=8'],
+    apple: [{ url: '/logos/vetra-icon-180.png?v=8', type: 'image/png' }],
   },
   appleWebApp: {
     capable: true,

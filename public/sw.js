@@ -1,4 +1,4 @@
-const CACHE = 'vetra-publico-v4';
+const CACHE = 'vetra-publico-v5';
 const STATIC_ASSETS = [
   '/offline',
   '/logos/vetra-icon-180.png',
