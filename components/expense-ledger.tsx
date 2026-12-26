@@ -73,6 +73,7 @@ import { money } from '@/lib/money';
 import {
   expensesCsv,
   exportFileName,
+  exportOrder,
   exportReport,
   inDayRange,
   inMonthRange,
@@ -456,17 +457,23 @@ export function ExpenseLedger({
     setCategory(null);
   }
 
-  // O arquivo leva só o que foi lançado (a prevista não é gasto ainda), com o
-  // apelido do cartão, como na tela.
-  const exported = visible
-    .filter((entry) => !entry.projected)
-    .map((entry) => ({ ...entry, account: cardName(entry.account) }));
+  // O arquivo leva a lista da tela, com as parcelas previstas (marcadas).
+  const exported = visible;
 
   async function exportContent(format: ExportFormat, filters: string[]) {
-    if (format === 'csv') return expensesCsv(exported, cancelled);
-    const report = exportReport(exported, {
+    // O mês sai antes do apelido: ele acha o ciclo pela conta de verdade.
+    const monthById = new Map(
+      exported.map((entry) => [entry.id, entryMonth(entry)]),
+    );
+    const monthOf = (entry: FinancialEntry) => monthById.get(entry.id)!;
+    const rows = exportOrder(exported, monthOf).map((entry) => ({
+      ...entry,
+      account: cardName(entry.account),
+    }));
+    if (format === 'csv') return expensesCsv(rows, cancelled, monthOf);
+    const report = exportReport(rows, {
       cancelled,
-      monthOf: entryMonth,
+      monthOf,
       filters,
     });
     return format === 'pdf'

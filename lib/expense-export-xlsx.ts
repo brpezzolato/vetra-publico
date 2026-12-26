@@ -1,5 +1,9 @@
 import { strToU8, zipSync } from 'fflate';
-import type { ExportGroup, ExportReport } from './expense-export';
+import {
+  monthTitle,
+  type ExportGroup,
+  type ExportReport,
+} from './expense-export';
 
 /* Planilha dos gastos (.xlsx) escrita à mão: um .xlsx é um zip de XML, e as
    bibliotecas prontas trazem dependência vulnerável ou não estilizam. Duas
@@ -143,6 +147,7 @@ const COLUMNS: { title: string; width: number; align?: Style['align'] }[] = [
   { title: 'Valor', width: 16, align: 'right' },
   { title: 'Sua parte', width: 16, align: 'right' },
   { title: 'Situação', width: 26 },
+  { title: 'Mês', width: 20 },
   { title: 'Observação', width: 34 },
 ];
 
@@ -270,6 +275,7 @@ export function expensesXlsx(report: ExportReport): Uint8Array<ArrayBuffer> {
             style: { ...base, format: 'money', align: 'right' },
           },
           { value: row.situation, style: { ...base, font: 'muted' } },
+          { value: monthTitle(row.month), style: { ...base, font: 'muted' } },
           { value: row.notes, style: { ...base, font: 'muted', wrap: true } },
         ],
         22,
@@ -288,6 +294,7 @@ export function expensesXlsx(report: ExportReport): Uint8Array<ArrayBuffer> {
         blankTotal,
         total('F', sum('amount')),
         total('G', sum('share')),
+        blankTotal,
         blankTotal,
         blankTotal,
       ],
@@ -371,9 +378,9 @@ export function expensesXlsx(report: ExportReport): Uint8Array<ArrayBuffer> {
   const listSheet = sheet({
     rows: list,
     widths: COLUMNS.map(({ width }) => width),
-    merges: ['A1:I1', 'A2:I2', `A${last + 1}:E${last + 1}`],
+    merges: ['A1:J1', 'A2:J2', `A${last + 1}:E${last + 1}`],
     freeze: 3,
-    filter: `A3:I${last}`,
+    filter: `A3:J${last}`,
     landscape: true,
   });
   const summarySheet = sheet({
@@ -390,7 +397,7 @@ export function expensesXlsx(report: ExportReport): Uint8Array<ArrayBuffer> {
   const files: Record<string, string> = {
     '[Content_Types].xml': `${HEAD}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${SHEETML}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${SHEETML}.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="${SHEETML}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${SHEETML}.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${SHEETML}.sharedStrings+xml"/></Types>`,
     '_rels/.rels': `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    'xl/workbook.xml': `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets><sheet name="Gastos" sheetId="1" r:id="rId1"/><sheet name="Resumo" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Gastos!$A$3:$I$${last}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">Gastos!$3:$3</definedName></definedNames></workbook>`,
+    'xl/workbook.xml': `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets><sheet name="Gastos" sheetId="1" r:id="rId1"/><sheet name="Resumo" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Gastos!$A$3:$J$${last}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">Gastos!$3:$3</definedName></definedNames></workbook>`,
     'xl/_rels/workbook.xml.rels': `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId4" Type="${NS}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
     'xl/worksheets/sheet1.xml': listSheet,
     'xl/worksheets/sheet2.xml': summarySheet,

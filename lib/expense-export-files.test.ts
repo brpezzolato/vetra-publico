@@ -83,7 +83,7 @@ describe('planilha', () => {
     expect(sheet).toMatch(/<c r="A4" s="\d+"><v>46361<\/v>/);
     expect(sheet).toMatch(/<c r="F4" s="\d+"><v>100.1<\/v>/);
     expect(sheet).toContain('<f>SUBTOTAL(109,G4:G7)</f><v>1169.3</v>');
-    expect(sheet).toContain('<autoFilter ref="A3:I7"/>');
+    expect(sheet).toContain('<autoFilter ref="A3:J7"/>');
   });
 
   it('texto perigoso não vira XML nem fórmula', () => {
@@ -96,6 +96,34 @@ describe('planilha', () => {
       '=1+1 &lt;b&gt; &amp; &quot;x&quot;</t>',
     );
     expect(files['xl/worksheets/sheet1.xml']).not.toContain('<f>1+1');
+  });
+});
+
+describe('parcelas nos arquivos', () => {
+  const report = exportReport(
+    [
+      entry(),
+      entry({
+        id: 'p5',
+        description: 'Centauro',
+        installment_number: 5,
+        installment_total: 8,
+        projected: true,
+      }),
+    ],
+    { monthOf: () => '2026-08' },
+  );
+
+  it('na planilha, com a situação e o mês', () => {
+    const texts = open(expensesXlsx(report))['xl/sharedStrings.xml'];
+    for (const text of ['Centauro', 'Parcela 5/8, Prevista', 'Agosto de 2026'])
+      expect(texts).toContain(`>${text}</t>`);
+  });
+
+  it('no PDF, sem quebrar, e somadas no total', () => {
+    expect(report.rows.map((row) => row.installment)).toEqual([false, true]);
+    expect(report.total.toFixed(2)).toBe('200.20');
+    expect(expensesPdf(report).byteLength).toBeGreaterThan(1000);
   });
 });
 

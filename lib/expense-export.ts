@@ -1,6 +1,7 @@
 import { dateFormat } from '@/lib/intl-cache';
 import Decimal from 'decimal.js';
 import { countedAmount, fullAmount, isSplit, myShare } from './entry-share';
+import { isInstallment } from './expense-insights';
 import type { FinancialEntry } from './financial-tracker';
 
 /* Exportação da tela de Gastos: a lista que está na tela, com os filtros
@@ -41,6 +42,8 @@ export function situation(entry: FinancialEntry, cancelled: Set<string>) {
     tags.push(
       `Parcela ${entry.installment_number ?? '?'}/${entry.installment_total}`,
     );
+  // Parcela de um mês que ainda não chegou (projectInstallments).
+  if (entry.projected) tags.push('Prevista');
   if (isSplit(entry)) tags.push('Dividida');
   if (entry.excluded_from_totals) tags.push('Fora das contas');
   if (cancelled.has(entry.id)) tags.push('Cancelada');
@@ -56,13 +59,35 @@ export const EXPORT_HEADER = [
   'Valor',
   'Sua parte',
   'Situação',
+  'Mês',
   'Observação',
 ];
+
+/**
+ * A ordem da tela: mês mais novo primeiro; dentro dele, os gastos do dia a dia
+ * e depois as parcelas. A data da parcela pode ser de outro mês (30/07 na
+ * fatura de agosto): só pela data, ela caía no meio de outro mês.
+ */
+export function exportOrder(
+  entries: FinancialEntry[],
+  monthOf: (entry: FinancialEntry) => string,
+) {
+  return entries
+    .map((entry) => ({ entry, month: monthOf(entry) }))
+    .sort(
+      (a, b) =>
+        b.month.localeCompare(a.month) ||
+        Number(isInstallment(a.entry)) - Number(isInstallment(b.entry)) ||
+        b.entry.occurred_at.localeCompare(a.entry.occurred_at),
+    )
+    .map(({ entry }) => entry);
+}
 
 /** CSV das compras, na ordem recebida. `cancelled`: ids estornados. */
 export function expensesCsv(
   entries: FinancialEntry[],
   cancelled: Set<string> = new Set(),
+  monthOf?: (entry: FinancialEntry) => string,
 ) {
   const rows = entries.map((entry) => {
     const when = new Date(entry.occurred_at);
@@ -75,6 +100,7 @@ export function expensesCsv(
       decimalBR(fullAmount(entry)),
       decimalBR(myShare(entry)),
       situation(entry, cancelled),
+      monthTitle(monthOf?.(entry) ?? dayISO.format(when).slice(0, 7)),
       entry.notes?.trim() ?? '',
     ]
       .map(cell)
@@ -100,6 +126,7 @@ export type ExportReport = {
     /** Quanto pesa no total: zero se fora das contas. */
     counted: Decimal;
     situation: string;
+    installment: boolean;
     notes: string;
   }[];
   /** O que soma nas contas; na lista só de "fora das contas", a soma dela. */
@@ -168,6 +195,7 @@ export function exportReport(
       share: myShare(entry),
       counted: onlyHidden ? fullAmount(entry) : countedAmount(entry),
       situation: situation(entry, cancelled),
+      installment: isInstallment(entry),
       notes: entry.notes?.trim() ?? '',
     };
   });

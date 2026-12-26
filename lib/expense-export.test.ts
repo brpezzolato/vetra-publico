@@ -3,6 +3,7 @@ import {
   EXPORT_HEADER,
   expensesCsv,
   exportFileName,
+  exportOrder,
   inDayRange,
   inMonthRange,
   periodRange,
@@ -34,8 +35,50 @@ describe('exportação dos gastos', () => {
     const [header, row] = lines(csv);
     expect(header).toBe(EXPORT_HEADER.join(';'));
     expect(row).toBe(
-      '05/12/2026;23:30;Mercado;Alimentação;Nubank;1234,50;1234,50;;',
+      '05/12/2026;23:30;Mercado;Alimentação;Nubank;1234,50;1234,50;;Dezembro de 2026;',
     );
+  });
+
+  it('parcela fica no mês da fatura, depois dos gastos do dia, e a prevista sai marcada', () => {
+    const months: Record<string, string> = {
+      julho: '2026-07',
+      agosto: '2026-08',
+      antiga: '2026-08',
+      prevista: '2026-09',
+    };
+    const monthOf = (item: FinancialEntry) => months[item.id];
+    const parcel = { installment_group_id: 'g', installment_total: 8 };
+    const rows = exportOrder(
+      [
+        entry({ id: 'julho', occurred_at: '2026-07-31T15:00:00Z' }),
+        // A data é de julho; a fatura, de agosto.
+        entry({
+          id: 'antiga',
+          occurred_at: '2026-07-30T15:00:00Z',
+          installment_number: 5,
+          ...parcel,
+        }),
+        entry({ id: 'agosto', occurred_at: '2026-08-02T15:00:00Z' }),
+        entry({
+          id: 'prevista',
+          occurred_at: '2026-08-30T15:00:00Z',
+          installment_number: 6,
+          projected: true,
+          ...parcel,
+        }),
+      ],
+      monthOf,
+    );
+    expect(rows.map((item) => item.id)).toEqual([
+      'prevista',
+      'agosto',
+      'antiga',
+      'julho',
+    ]);
+    const [, first, , old] = lines(expensesCsv(rows, new Set(), monthOf));
+    expect(first).toContain(';Parcela 6/8, Prevista;Setembro de 2026;');
+    expect(old).toContain('30/07/2026;');
+    expect(old).toContain(';Parcela 5/8;Agosto de 2026;');
   });
 
   it('marca parcela, dividida, fora das contas e cancelada', () => {

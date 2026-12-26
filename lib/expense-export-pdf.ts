@@ -179,7 +179,16 @@ export function expensesPdf(report: ExportReport): ArrayBuffer {
         styles: { ...style, halign: 'right' },
       },
     ]);
-    for (const row of rows)
+    for (const [index, row] of rows.entries()) {
+      // As parcelas vêm no fim do mês, como na tela.
+      if (row.installment && !rows[index - 1]?.installment)
+        body.push([
+          {
+            content: 'Parcelas',
+            colSpan: 5,
+            styles: { fontStyle: 'bold', fontSize: 8, textColor: MUTED },
+          },
+        ]);
       body.push([
         shortDay(row.day),
         pdfText(
@@ -192,6 +201,7 @@ export function expensesPdf(report: ExportReport): ArrayBuffer {
         // Dividida: a parte da pessoa, que é o que soma, como na tela.
         pdfText(money(row.share)),
       ]);
+    }
   }
   autoTable(doc, {
     startY: bottom + 4,
