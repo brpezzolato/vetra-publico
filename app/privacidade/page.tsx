@@ -7,7 +7,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Política de privacidade"
-      updated="22 de dezembro de 2026"
+      updated="24 de dezembro de 2026"
       sections={[
         {
           title: 'O que é guardado',
