@@ -28,7 +28,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { BenefitsDataSkeleton } from '@/components/screen-skeletons';
 import { bankName, type BankId } from '@/lib/banks';
 import {
   benefitCycles,
@@ -238,7 +238,7 @@ export function BenefitsPage() {
           </p>
         )}
         {!data ? (
-          !error && <Skeleton className="mt-6 h-40 rounded-3xl" />
+          !error && <BenefitsDataSkeleton />
         ) : !active ? (
           <>
             <p className="mt-1 text-2xl font-semibold tracking-tight">

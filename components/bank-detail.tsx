@@ -13,6 +13,10 @@ import Link from '@/components/navigation-link';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
+import {
+  BankStatementSkeleton,
+  BankSummarySkeleton,
+} from '@/components/screen-skeletons';
 import { Skeleton } from '@/components/ui/skeleton';
 import { createClient } from '@/lib/supabase/client';
 import type { BankDetail, BankTransaction } from '@/lib/bank-detail';
@@ -337,6 +341,7 @@ export function BankDetailScreen({
           ) : (
             <Skeleton className="relative mt-2 h-10 w-48" />
           )}
+          {!detail && <Skeleton className="relative mt-5 h-20 rounded-xl" />}
           {series.length > 1 && <BalanceChart series={series} color={color} />}
         </section>
 
@@ -378,11 +383,7 @@ export function BankDetailScreen({
             )}
           </>
         ) : (
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            {[0, 1].map((index) => (
-              <Skeleton key={index} className="h-20 rounded-2xl" />
-            ))}
-          </div>
+          <BankSummarySkeleton />
         )}
 
         {summary && summary.categories.length > 0 && (
@@ -465,11 +466,7 @@ export function BankDetailScreen({
             </div>
           </div>
           {!detail ? (
-            <div className="mt-4 space-y-2">
-              {[0, 1, 2, 3].map((index) => (
-                <Skeleton key={index} className="h-16 rounded-2xl" />
-              ))}
-            </div>
+            <BankStatementSkeleton />
           ) : groups.length === 0 ? (
             <p className="mt-6 rounded-3xl border bg-card p-6 text-center text-sm text-muted-foreground">
               Nada neste período.

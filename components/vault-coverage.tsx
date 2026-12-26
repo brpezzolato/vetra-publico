@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Skeleton } from '@/components/ui/skeleton';
+import { CoverageDataSkeleton } from '@/components/screen-skeletons';
 import { Switch } from '@/components/ui/switch';
 import { buildCreditCardInvoices, ownBalance } from '@/lib/card-invoices';
 import type { CardInvoiceInputs } from '@/lib/card-invoices-query';
@@ -224,10 +224,7 @@ export function VaultCoverage({
         </ScrollArea>
 
         {loading || !loaded ? (
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-            <Skeleton className="h-80 rounded-3xl" />
-            <Skeleton className="h-80 rounded-3xl" />
-          </div>
+          <CoverageDataSkeleton />
         ) : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
             <div className="grid min-w-0 gap-4">

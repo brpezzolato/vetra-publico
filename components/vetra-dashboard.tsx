@@ -3,7 +3,7 @@ import { isMoneyAccount } from '@/lib/benefits';
 import { useResumeRefresh } from '@/lib/use-resume-refresh';
 import { AppHeader } from '@/components/app-header';
 import { loadingFetch } from '@/lib/loading-activity';
-import { DashboardDataSkeleton } from '@/components/data-skeletons';
+import { VaultsDataSkeleton } from '@/components/screen-skeletons';
 
 import {
   useCallback,
@@ -474,7 +474,7 @@ export default function VetraDashboard({
         {overview ? (
           <FinanceOverview banks={banks} rates={rates} banksLoading={loading} />
         ) : loading || !settled ? (
-          <DashboardDataSkeleton overview={false} />
+          <VaultsDataSkeleton />
         ) : !isGeneral && !active ? (
           <section className="rounded-3xl border bg-card p-8">
             <h1 className="text-xl font-semibold">Cofrinho não encontrado</h1>

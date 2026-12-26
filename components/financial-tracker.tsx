@@ -4,6 +4,7 @@ import Link from '@/components/navigation-link';
 import { useLinkStatus } from 'next/link';
 import { useResumeRefresh } from '@/lib/use-resume-refresh';
 import { AppHeader } from '@/components/app-header';
+import { SettingsRowsSkeleton } from '@/components/screen-skeletons';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -55,15 +56,6 @@ function PendingChevron() {
         <ChevronRight className="size-4 opacity-60" />
       )}
     </span>
-  );
-}
-
-function SectionLoading() {
-  return (
-    <output className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-      Carregando…
-    </output>
   );
 }
 
@@ -152,7 +144,7 @@ export function FinancialTracker({
     cofrinhos: <VaultVisibilitySettings />,
     'minhas-categorias': <CategorySettings />,
     categorias: !entries ? (
-      <SectionLoading />
+      <SettingsRowsSkeleton />
     ) : (
       <ExpenseAssistant
         settings

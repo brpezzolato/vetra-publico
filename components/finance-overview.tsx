@@ -38,7 +38,10 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SwipePager, type PagerControl } from '@/components/swipe-pager';
 import { EntryDetails } from '@/components/entry-details';
 import { WeeklyExpenseSummary } from '@/components/weekly-expense-summary';
-import { FinanceOverviewDataSkeleton } from '@/components/data-skeletons';
+import {
+  FinanceOverviewDataSkeleton,
+  HomeDesktopSkeleton,
+} from '@/components/data-skeletons';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { ArrowRightSymbol } from '@/components/ui/glass-button';
@@ -533,7 +536,7 @@ export function FinanceOverview({
                 </section>
               </>
             ) : (
-              !error && <Skeleton className="h-[34rem] rounded-3xl" />
+              !error && <HomeDesktopSkeleton side="left" />
             )}
           </div>
           <div className="grid min-w-0 gap-6">
@@ -549,12 +552,7 @@ export function FinanceOverview({
                 </section>
               </>
             ) : (
-              !error && (
-                <>
-                  <Skeleton className="h-72 rounded-3xl" />
-                  <Skeleton className="h-80 rounded-3xl" />
-                </>
-              )
+              !error && <HomeDesktopSkeleton side="right" />
             )}
           </div>
         </div>

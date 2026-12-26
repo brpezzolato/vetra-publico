@@ -17,7 +17,7 @@ import { createClient } from '@/lib/supabase/client';
 import { AppHeader } from '@/components/app-header';
 import { NavigationBackButton } from '@/components/navigation-back-button';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { NotificationRowsSkeleton } from '@/components/screen-skeletons';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -273,18 +273,7 @@ export function NotificationsPage() {
         )}
 
         <div className="mt-6">
-          {!loaded && (
-            <GroupedSection>
-              {[0, 1, 2, 3].map((row) => (
-                <GroupedRow
-                  key={row}
-                  icon={<Skeleton className="size-8 rounded-[9px]" />}
-                  title={<Skeleton className="h-4 w-44" />}
-                  subtitle={<Skeleton className="mt-1 h-3 w-56" />}
-                />
-              ))}
-            </GroupedSection>
-          )}
+          {!loaded && <NotificationRowsSkeleton />}
 
           {loaded && !items.length && (
             <div className="flex flex-col items-center px-6 py-16 text-center">

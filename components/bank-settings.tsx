@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, LoaderCircle, Plus } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AddBankDialog,
@@ -12,6 +12,7 @@ import { AddBenefitDialog } from '@/components/benefit-dialogs';
 import { GroupedRow, GroupedSection } from '@/components/grouped-list';
 import { CardName, useCardName } from '@/components/card-name';
 import { PaymentCardIcon } from '@/components/payment-card-icon';
+import { SettingsRowsSkeleton } from '@/components/screen-skeletons';
 import { Private } from '@/components/private-value';
 import { Button } from '@/components/ui/button';
 import { benefitName, isBenefit, isMoneyAccount } from '@/lib/benefits';
@@ -67,13 +68,7 @@ export function BankSettings({
       (item) => item.key === account,
     )?.balance;
 
-  if (cards === null)
-    return (
-      <output className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        Carregando…
-      </output>
-    );
+  if (cards === null) return <SettingsRowsSkeleton />;
 
   const accounts = cards.filter(isMoneyAccount);
   const benefits = cards.filter(isBenefit);
