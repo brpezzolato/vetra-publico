@@ -480,9 +480,9 @@ html[data-vetra-privacy='true'] [data-vetra-private] .recharts-wrapper {
   background: var(--background);
 }
 
-/* Barras de vidro sobre fundo opaco: o app não vaza enquanto a logo está inteira. */
+/* Barras translúcidas sobre fundo opaco: o app não vaza enquanto a logo está inteira. */
 .vetra-loading-exit-box .bl-bar:not(.bl-solid) {
-  background: var(--frost), var(--background);
+  background: linear-gradient(var(--frost), var(--frost)), var(--background);
 }
 
 .vetra-loading-exit.is-revealing .vetra-loading-exit-veil {

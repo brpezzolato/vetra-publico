@@ -7,14 +7,6 @@
   display: block;
   width: 48em;
   height: 48em;
-  /* O mesmo vidro do logo: claridade macia por dentro, sem contorno. */
-  --frost: linear-gradient(
-    180deg,
-    color-mix(in oklab, currentColor 28%, transparent),
-    color-mix(in oklab, currentColor 15%, transparent)
-  );
-  --frost-glow: color-mix(in oklab, currentColor 14%, transparent);
-  --frost-top: color-mix(in oklab, currentColor 40%, transparent);
 }
 .bl-bar {
   position: absolute;
@@ -24,15 +16,15 @@
   overflow: hidden;
   transform-origin: 50% 100%;
   background: var(--frost);
-  box-shadow:
-    inset 0 0 1.4em var(--frost-glow),
-    inset 0.12em 0.16em 0.2em -0.08em var(--frost-top);
 }
 .bl-bar:nth-child(1) {
+  /* A mesma força de cada barra do logo (scripts/build-vetra-mark.mjs). */
+  --frost: color-mix(in oklab, currentColor 28%, transparent);
   left: 3em;
   height: 16em;
 }
 .bl-bar:nth-child(2) {
+  --frost: color-mix(in oklab, currentColor 55%, transparent);
   left: 18em;
   height: 26em;
 }
@@ -42,7 +34,6 @@
 }
 .bl-solid {
   background: currentColor;
-  box-shadow: none;
 }
 
 /* Subida: as barras nascem do chão, uma depois da outra, e recomeçam. */
