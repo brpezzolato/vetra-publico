@@ -2,13 +2,16 @@
 
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import { VetraMark } from '@/components/vetra-mark';
-import { appVisible } from '@/lib/loading-exit';
+import { headerShowsIn } from '@/lib/loading-exit';
 import { cn } from '@/lib/utils';
 
 /* Logo da barra do topo: as três barras sobem uma única vez, quando o app
    abre (ou a página recarrega). A barra remonta em cada tela, e o esqueleto
    dá lugar à tela no meio do caminho: por isso o início fica no módulo, e
-   quem monta depois continua de onde estava. CSS: `.vetra-rise*`. */
+   quem monta depois continua de onde estava.
+   Começa junto com a chegada da barra do topo, e cada barra surge do
+   transparente: parada antes de subir, parecia defeito.
+   CSS: `.vetra-rise*`. */
 
 /** Cada barra no desenho de 448: recorte à esquerda e à direita, e altura. */
 const BARS = [
@@ -17,7 +20,8 @@ const BARS = [
   { left: 292, right: 0, height: 328 },
 ];
 /** Do começo da primeira barra ao fim da última. */
-const RISE_MS = 1000;
+const RISE_MS = 840;
+const STAGGER_MS = 90;
 const percent = (value: number) => `${((value / 448) * 100).toFixed(3)}%`;
 
 let startedAt: number | null = null;
@@ -25,7 +29,8 @@ const elapsed = () =>
   startedAt === null ? null : performance.now() - startedAt;
 
 export function RisingMark({ className }: { className?: string }) {
-  // null: esperando o app aparecer; número: ms já decorridos ao montar.
+  // null: esperando o app aparecer; número: ms já decorridos ao montar
+  // (negativo: falta esse tanto, e o atraso do CSS espera sozinho).
   const [offset, setOffset] = useState(elapsed);
 
   // Layout effect: o Next guarda a tela anterior escondida e, na volta, a
@@ -42,18 +47,19 @@ export function RisingMark({ className }: { className?: string }) {
       finish();
       return () => window.clearTimeout(timer);
     }
-    // Espera o carregamento sair da frente, senão subia escondida.
-    const wait = window.setInterval(() => {
-      if (startedAt === null && !appVisible()) return;
-      window.clearInterval(wait);
-      startedAt ??= performance.now();
+    // Espera o carregamento começar a sair, senão subia escondida.
+    const start = () => {
+      const wait = startedAt === null ? headerShowsIn() : 0;
+      if (wait === null) {
+        timer = window.setTimeout(start, 40);
+        return;
+      }
+      startedAt ??= performance.now() + wait;
       setOffset(performance.now() - startedAt);
       finish();
-    }, 60);
-    return () => {
-      window.clearInterval(wait);
-      window.clearTimeout(timer);
     };
+    timer = window.setTimeout(start, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   if (offset !== null && offset >= RISE_MS)
@@ -82,7 +88,7 @@ export function RisingMark({ className }: { className?: string }) {
             style={
               {
                 '--rise-from': percent(bar.height),
-                '--rise-delay': `${Math.round(index * 130 - (offset ?? 0))}ms`,
+                '--rise-delay': `${Math.round(index * STAGGER_MS - (offset ?? 0))}ms`,
               } as CSSProperties
             }
           >

@@ -250,7 +250,7 @@ export function AppHeader({
   );
   return (
     <header className="vetra-app-safe-header sticky top-0 z-40 border-b bg-background">
-      <div className="app-container flex h-[72px] items-center justify-between gap-2">
+      <div className="app-container flex h-16 items-center justify-between gap-2 pt-1.5 lg:h-[72px] lg:pt-0">
         <Link
           href="/"
           aria-label="Vetra — início"

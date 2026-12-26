@@ -209,25 +209,31 @@ html[data-theme-transition] [data-vetra-private] {
 
 /* Logo da barra do topo: as barras sobem uma vez (rising-mark.tsx). */
 .vetra-rise-bar {
-  transform: translateY(var(--rise-from));
+  opacity: 0;
 }
 
 .vetra-rise.is-rising .vetra-rise-bar {
-  animation: vetra-rise 720ms var(--rise-delay) cubic-bezier(0.22, 1, 0.36, 1)
+  animation: vetra-rise 660ms var(--rise-delay) cubic-bezier(0.22, 1, 0.36, 1)
     both;
 }
 
 @keyframes vetra-rise {
   from {
+    opacity: 0;
     transform: translateY(var(--rise-from));
   }
+  30% {
+    opacity: 1;
+  }
   to {
+    opacity: 1;
     transform: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .vetra-rise .vetra-rise-bar {
+    opacity: 1;
     transform: none;
     animation: none;
   }
