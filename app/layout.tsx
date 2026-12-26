@@ -36,19 +36,19 @@ export const metadata: Metadata = {
     // components/vetra-mark.tsx): branco na aba escura, preto na clara.
     icon: [
       {
-        url: '/logos/vetra-favicon-dark.png?v=6',
+        url: '/logos/vetra-favicon-dark.png?v=7',
         type: 'image/png',
         media: '(prefers-color-scheme: dark)',
       },
       {
-        url: '/logos/vetra-favicon-light.png?v=6',
+        url: '/logos/vetra-favicon-light.png?v=7',
         type: 'image/png',
         media: '(prefers-color-scheme: light)',
       },
-      { url: '/logos/vetra-icon-180.png?v=6', type: 'image/png' },
+      { url: '/logos/vetra-icon-180.png?v=7', type: 'image/png' },
     ],
-    shortcut: ['/logos/vetra-icon-180.png?v=6'],
-    apple: [{ url: '/logos/vetra-icon-180.png?v=6', type: 'image/png' }],
+    shortcut: ['/logos/vetra-icon-180.png?v=7'],
+    apple: [{ url: '/logos/vetra-icon-180.png?v=7', type: 'image/png' }],
   },
   appleWebApp: {
     capable: true,
@@ -63,7 +63,7 @@ export const metadata: Metadata = {
     type: 'website',
     images: [
       {
-        url: '/og.png?v=4',
+        url: '/og.png?v=5',
         width: 1200,
         height: 630,
         alt: 'Vetra — Seu dinheiro, visto por inteiro.',
@@ -75,7 +75,7 @@ export const metadata: Metadata = {
     title: 'Vetra — Seu dinheiro, visto por inteiro',
     description:
       'Bancos, gastos, faturas, assinaturas e cofrinhos em um lugar só.',
-    images: ['/og.png?v=4'],
+    images: ['/og.png?v=5'],
   },
 };
 

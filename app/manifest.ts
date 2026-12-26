@@ -17,13 +17,13 @@ export default function manifest(): MetadataRoute.Manifest {
     lang: 'pt-BR',
     icons: [
       {
-        src: '/logos/vetra-icon-512.png?v=6',
+        src: '/logos/vetra-icon-512.png?v=7',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/logos/vetra-icon-512.png?v=6',
+        src: '/logos/vetra-icon-512.png?v=7',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',

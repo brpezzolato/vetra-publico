@@ -16,6 +16,10 @@
   overflow: hidden;
   transform-origin: 50% 100%;
   background: var(--frost);
+  /* Vidro sutil do logo: luz em duas quinas opostas. */
+  box-shadow:
+    inset 0.22em 0.22em 0.3em -0.1em rgb(255 255 255 / 0.42),
+    inset -0.22em -0.22em 0.3em -0.1em rgb(255 255 255 / 0.3);
 }
 .bl-bar:nth-child(1) {
   /* A mesma força de cada barra do logo (scripts/build-vetra-mark.mjs). */
