@@ -51,7 +51,7 @@ const mark = (theme, k) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${BOX} ${BOX}" width="${BOX}" height="${BOX}">${bars(theme, k)}</svg>`;
 
 /** Ícone do app: fundo #0b0b0b inteiro, o sistema arredonda. */
-const icon = (k, scale = 1) => {
+const icon = (k, scale = 0.84) => {
   // Centro visual das barras no centro do quadrado.
   const shift = 256 - 224 * scale;
   const lift = 256 - (BASE - BARS[2].h / 2) * scale;
@@ -73,8 +73,8 @@ await Promise.all([
   save(mark(LIGHT, 2.4), 64, 'vetra-favicon-light.png'),
   save(icon(1.4), 180, 'vetra-icon-180.png'),
   save(icon(1), 512, 'vetra-icon-512.png'),
-  // O Android recorta em círculo: com folga, as pontas não somem.
-  save(icon(1, 0.84), 512, 'vetra-icon-maskable-512.png'),
+  // O Android recorta em círculo; na escala padrão as pontas já têm folga.
+  save(icon(1), 512, 'vetra-icon-maskable-512.png'),
 ]);
 
 // Imagem de compartilhar: troca só o símbolo, no lugar em que ele já está
