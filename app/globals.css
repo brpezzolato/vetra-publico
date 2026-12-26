@@ -207,6 +207,32 @@ html[data-theme-transition] [data-vetra-private] {
   }
 }
 
+/* Logo da barra do topo: as barras sobem uma vez (rising-mark.tsx). */
+.vetra-rise-bar {
+  transform: translateY(var(--rise-from));
+}
+
+.vetra-rise.is-rising .vetra-rise-bar {
+  animation: vetra-rise 720ms var(--rise-delay) cubic-bezier(0.22, 1, 0.36, 1)
+    both;
+}
+
+@keyframes vetra-rise {
+  from {
+    transform: translateY(var(--rise-from));
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vetra-rise .vetra-rise-bar {
+    transform: none;
+    animation: none;
+  }
+}
+
 /* Segurar o dedo numa imagem não abre o menu do iOS (salvar, copiar). As
    imagens do app saem todas de vetra-mark.tsx e bank-logo.tsx. */
 .vetra-image {

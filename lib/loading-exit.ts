@@ -36,6 +36,11 @@ export function loadingHidden() {
   return true;
 }
 
+/** O app está à vista: nenhum carregamento nem a saída dele na frente. */
+export function appVisible() {
+  return mountedLoadings === 0 && !activeStage;
+}
+
 /* A tela só aparece montada: o logo segue cobrindo enquanto houver esqueleto
    (`data-slot="skeleton"`) visível, até `READY_MAX_MS`. */
 const READY_MAX_MS = 4000;

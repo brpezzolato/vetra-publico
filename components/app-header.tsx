@@ -36,7 +36,7 @@ import {
 } from '@/components/ui/sheet';
 import { createClient } from '@/lib/supabase/client';
 import { NotificationCenter } from '@/components/notification-center';
-import { VetraMark } from '@/components/vetra-mark';
+import { RisingMark } from '@/components/rising-mark';
 import { updateApp } from '@/lib/app-update';
 import { rememberTheme } from '@/lib/theme';
 import { switchTheme } from '@/lib/theme-transition';
@@ -257,7 +257,7 @@ export function AppHeader({
           className="flex items-center gap-1.5"
         >
           {/* Símbolo do Vetra ao lado da palavra. */}
-          <VetraMark className="size-9 max-[359px]:size-7" />
+          <RisingMark className="size-9 max-[359px]:size-7" />
           <span className="text-[1.75rem] leading-none font-semibold tracking-[-0.04em] max-[359px]:text-2xl">
             Vetra
           </span>
