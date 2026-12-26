@@ -254,7 +254,7 @@ export function AppHeader({
         <Link
           href="/"
           aria-label="Vetra — início"
-          className="flex items-center gap-1"
+          className="flex items-center gap-1.5"
         >
           {/* Símbolo do Vetra ao lado da palavra. */}
           <VetraMark className="size-7" />
