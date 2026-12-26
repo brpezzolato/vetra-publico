@@ -121,21 +121,36 @@ export function RecentExpenses({
           {pages > 1 && (
             <div
               ref={barRef}
-              className="flex items-center justify-between border-t px-5 py-3 md:px-6"
+              className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t px-5 py-3 md:px-6"
             >
-              <Button
-                type="button"
-                variant="glass-quiet"
-                size="icon"
-                aria-label="Dia seguinte"
-                disabled={current === 0}
-                onClick={() => goTo(Math.max(0, current - 1))}
-              >
-                <ChevronLeftSymbol />
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="glass-quiet"
+                  size="icon"
+                  aria-label="Dia seguinte"
+                  disabled={current === 0}
+                  onClick={() => goTo(Math.max(0, current - 1))}
+                >
+                  <ChevronLeftSymbol />
+                </Button>
+                {/* Atalho: só fora de hoje, depois da seta para ela não sair
+                    do lugar. */}
+                {current > 0 && (
+                  <Button
+                    type="button"
+                    variant="glass-quiet"
+                    className="px-3 text-xs"
+                    aria-label="Voltar para hoje"
+                    onClick={() => goTo(0)}
+                  >
+                    Hoje
+                  </Button>
+                )}
+              </div>
               <span
                 aria-live="polite"
-                className="text-xs tabular-nums text-muted-foreground first-letter:uppercase"
+                className="text-center text-xs tabular-nums text-muted-foreground first-letter:uppercase"
               >
                 {dayLabel(day, today)}
               </span>
@@ -143,6 +158,7 @@ export function RecentExpenses({
                 type="button"
                 variant="glass-quiet"
                 size="icon"
+                className="justify-self-end"
                 aria-label="Dia anterior"
                 disabled={current >= pages - 1}
                 onClick={() => goTo(Math.min(pages - 1, current + 1))}
